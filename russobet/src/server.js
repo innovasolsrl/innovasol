@@ -8,6 +8,7 @@ import { analyseMatch } from "./ai/analyst.js";
 import * as core from "./api-core.js";
 import { mountAccountRoutes } from "./accounts.js";
 import { mountSantoRoutes } from "./santo/routes.js";
+import { mountCommunityRoutes } from "./community.js";
 import { santoReady } from "./santo/agent.js";
 
 store.load();
@@ -19,6 +20,7 @@ const db = () => store.get();
 
 mountAccountRoutes(app, db);
 mountSantoRoutes(app, db);
+mountCommunityRoutes(app, db);
 
 app.get("/api/status", (_req, res) => {
   const meta = db().meta;

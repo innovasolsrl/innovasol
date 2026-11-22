@@ -44,7 +44,7 @@ export function buildSelection(db, matchId, key) {
   const found = findMatch(db, matchId);
   if (!found) return { error: "Partita non trovata" };
   const { league: l, match: m } = found;
-  if (m.status !== "NS") return { error: "La partita è già iniziata o conclusa" };
+  if (m.status !== "NS" || Date.parse(m.date) < Date.now()) return { error: "La partita è già iniziata o conclusa" };
   const p = l.predictions?.[m.id];
   const market = p?.markets.find((x) => x.key === key);
   if (!market) return { error: "Mercato non disponibile per questa partita" };

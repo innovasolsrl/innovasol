@@ -2,11 +2,17 @@
 <html lang="it">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>RussoBet · Pronostici Calcio con AI</title>
   <meta name="description" content="RussoBet: pronostici calcistici professionali con percentuali di vincita, aggiornati automaticamente su tutti i campionati europei e del mondo.">
   <meta name="theme-color" content="#0a0f1c">
   <link rel="icon" href="/logo.svg" type="image/svg+xml">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="RussoBet">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -19,10 +25,12 @@
         <img src="/logo.svg" alt="" width="36" height="36">
         <span class="brand-name">Russo<b>Bet</b></span>
       </a>
+      <button class="menu-btn" id="menu-btn" aria-label="Menu" aria-expanded="false" aria-controls="nav">☰</button>
       <nav class="nav" id="nav">
         <a href="#/" data-route="home">Pronostici</a>
         <a href="#/leagues" data-route="leagues">Campionati</a>
         <a href="#/value" data-route="value">Value bet</a>
+        <a href="#/community" data-route="community">Community</a>
         <a href="#/santo" data-route="santo" class="nav-santo">★ Santo</a>
         <a href="#/performance" data-route="performance">Performance</a>
       </nav>
@@ -39,6 +47,13 @@
       <p class="muted">Il gioco è vietato ai minori di 18 anni e può causare dipendenza. Gioca responsabilmente: informati su probabilità di vincita e servizi di supporto (in Italia: Telefono Verde Nazionale per le problematiche legate al Gioco d'Azzardo, ISS 800 558 822).</p>
     </div>
   </footer>
+  <nav class="tabbar" id="tabbar" aria-label="Navigazione principale">
+    <a href="#/" data-route="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 3.2 2.9 2.1-1.1 3.4h-3.6L9.1 7.3 12 5.2Zm-6.6 4.3 2.6.9 1.1 3.4-2.1 2.9-2.4-.1a7.9 7.9 0 0 1 .8-7.1Zm13.2 0a7.9 7.9 0 0 1 .8 7.1l-2.4.1-2.1-2.9 1.1-3.4 2.6-.9ZM9.7 17.9l2.3-1.7 2.3 1.7-.9 2a8 8 0 0 1-2.8 0l-.9-2Z"/></svg><span>Pronostici</span></a>
+    <a href="#/value" data-route="value"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 9l9 13 9-13-9-7Zm0 3 5.3 4H6.7L12 5Zm-5 6h10l-5 7.3L7 11Z"/></svg><span>Value bet</span></a>
+    <a href="#/community" data-route="community"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9l-5 4v-4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm3 5v2h2V9H7Zm4 0v2h2V9h-2Zm4 0v2h2V9h-2Z"/></svg><span>Community</span></a>
+    <a href="#/santo" data-route="santo" class="tb-santo"><span class="tb-s">S</span><span>Santo</span></a>
+    <a href="#/profile" data-route="profile"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a5 5 0 1 0 0-10 5 5 0 0 0 0 10Zm0 2c-4.4 0-8 2.2-8 5v3h16v-3c0-2.8-3.6-5-8-5Z"/></svg><span>Account</span></a>
+  </nav>
   <div class="tooltip" id="tooltip" role="tooltip"></div>
   <script src="/app.js" type="module"></script>
 </body>

@@ -1,5 +1,6 @@
 // Provider API-Football (api-sports.io): copre oltre 1000 campionati e tutte le serie.
 // Documentazione: https://www.api-football.com/documentation-v3
+import { countryIt } from "./countries.js";
 import { config, DEFAULT_API_FOOTBALL_LEAGUES } from "../config.js";
 import { createRateLimitedFetcher } from "../http.js";
 
@@ -157,7 +158,7 @@ function mapLeague(l) {
     name: l.league.name,
     type: l.league.type, // League | Cup
     logo: l.league.logo,
-    country: l.country?.name || "World",
+    country: countryIt(l.country?.name || "World"),
     countryCode: l.country?.code || null,
     flag: l.country?.flag || null,
     season: season.year,

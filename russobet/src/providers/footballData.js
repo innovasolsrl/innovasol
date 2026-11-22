@@ -1,5 +1,6 @@
 // Provider football-data.org (v4). Il piano gratuito copre 12 competizioni principali.
 // Documentazione: https://docs.football-data.org/general/v4/index.html
+import { countryIt } from "./countries.js";
 import { config } from "../config.js";
 import { createRateLimitedFetcher } from "../http.js";
 
@@ -52,7 +53,7 @@ export function createFootballDataProvider() {
             name: c.name,
             type: c.type === "CUP" ? "Cup" : "League",
             logo: c.emblem,
-            country: c.area?.name || "World",
+            country: countryIt(c.area?.name || "World"),
             countryCode: c.area?.code || null,
             flag: c.area?.flag || null,
             season: s ? Number(s.startDate.slice(0, 4)) : null,

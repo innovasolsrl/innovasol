@@ -23,6 +23,21 @@ function poisson(lambda, r) {
   return k - 1;
 }
 
+const COLORS = { ITA: ["#0b8f3a", "#f2f2f2", "#ce2b37"], ENG: ["#f2f2f2", "#cf142b", "#1d2a5b"], ESP: ["#c60b1e", "#ffc400", "#c60b1e"],
+  GER: ["#1b1b1b", "#dd0000", "#ffce00"], FRA: ["#0055a4", "#f2f2f2", "#ef4135"], BRA: ["#009c3b", "#ffdf00", "#002776"] };
+function leagueBadge(def) {
+  const [a, b, c] = COLORS[def.code.slice(0, 3)];
+  const tier = def.code.slice(3);
+  const label = def.name.replace(/^Demo /, "").split(" ").map((w) => w[0]).join("").slice(0, 3).toUpperCase();
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><clipPath id="s"><path d="M32 3 L58 12 V31 C58 46 47 56 32 61 C17 56 6 46 6 31 V12 Z"/></clipPath></defs>
+<g clip-path="url(#s)"><rect width="22" height="64" fill="${a}"/><rect x="21" width="22" height="64" fill="${b}"/><rect x="42" width="22" height="64" fill="${c}"/>
+<rect y="22" width="64" height="22" fill="#0b1222" opacity=".82"/></g>
+<path d="M32 3 L58 12 V31 C58 46 47 56 32 61 C17 56 6 46 6 31 V12 Z" fill="none" stroke="#f5b301" stroke-width="2"/>
+<text x="32" y="38.5" text-anchor="middle" font-family="Arial,sans-serif" font-weight="800" font-size="${label.length > 2 ? 12 : 15}" fill="#fff">${label}</text>
+<text x="32" y="53" text-anchor="middle" font-family="Arial,sans-serif" font-weight="800" font-size="8" fill="#0b1222">${tier === "1" ? "★" : tier}</text></svg>`;
+  return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+}
+
 const LEAGUES = [
   { code: "ITA1", name: "Demo Serie Alfa", country: "Italia", flag: "🇮🇹", teams: 20 },
   { code: "ITA2", name: "Demo Serie Beta", country: "Italia", flag: "🇮🇹", teams: 20 },
@@ -208,7 +223,7 @@ function buildLeague(def, idx) {
       sourceId: def.code,
       name: def.name,
       type: "League",
-      logo: null,
+      logo: leagueBadge(def),
       country: def.country,
       flag: null,
       flagEmoji: def.flag,

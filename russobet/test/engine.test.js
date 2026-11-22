@@ -107,3 +107,26 @@ test("account: validazione, impostazioni, schedina e puntata", () => {
   assert.ok(suggestedStake({ bankroll: 100, riskProfile: "bilanciato" }, 60, 2) > 0);
   assert.ok(suggestedStake({ bankroll: 100, riskProfile: "aggressivo" }, 90, 3) <= 5);
 });
+
+import * as cm from "../src/community-core.js";
+
+test("community: post, mi piace, commenti, segnalazioni, chat e anti-spam", () => {
+  const db = { leagues: {}, predictions: {}, ai: {} };
+  const c = cm.emptyCommunity();
+  const anna = { id: "a", name: "Anna", slips: [{ id: "s1", stake: 1, selections: [] }] };
+  const bruno = { id: "b", name: "Bruno", slips: [] };
+  assert.throws(() => cm.createPost(c, db, anna, { text: "ciao" }), /10 caratteri/);
+  const p = cm.createPost(c, db, anna, { text: "Il mio pronostico per stasera, vedi www.esempio.com", slipId: "s1" });
+  assert.match(p.text, /\[link rimosso\]/);
+  assert.throws(() => cm.createPost(c, db, anna, { text: "Secondo post troppo ravvicinato" }), /Attendi/);
+  assert.throws(() => cm.createPost(c, db, bruno, { text: "Copio la schedina di Anna", slipId: "s1" }), /non trovata/);
+  assert.equal(cm.toggleLike(c, db, bruno, p.id).likes, 1);
+  assert.equal(cm.toggleLike(c, db, bruno, p.id).likes, 0);
+  assert.equal(cm.addComment(c, db, bruno, p.id, "Bella scelta").comments.length, 1);
+  assert.throws(() => cm.reportPost(c, anna, p.id), /tuo post/);
+  for (const id of ["x", "y", "z"]) cm.reportPost(c, { id }, p.id);
+  assert.equal(cm.feed(c, db, bruno).length, 0);
+  cm.sendChat(c, bruno, "Ciao a tutti");
+  assert.throws(() => cm.sendChat(c, bruno, "di nuovo"), /Attendi/);
+  assert.equal(cm.chatMessages(c).length, 1);
+});

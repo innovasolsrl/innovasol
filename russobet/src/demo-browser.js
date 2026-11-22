@@ -1,12 +1,14 @@
 // Demo autonoma di RussoBet: genera i campionati simulati, addestra il modello e
 // serve le API direttamente nel browser, senza server né chiavi.
 import { createDemoProvider } from "./providers/demo.js";
+import { createSnapshotProvider } from "./providers/snapshot.js";
 import { calibrateLeague } from "./engine/calibrator.js";
 import { computeLeaguePredictions, backfillLedger, recalibrateMarketBlend } from "./engine/ledger.js";
 import { refreshLeagueOdds } from "./odds/index.js";
 import * as core from "./api-core.js";
 import { validateRegistration, sanitiseSettings, publicUser, buildSelection, evaluateSlip, DEFAULT_SETTINGS } from "./accounts-core.js";
 import { runSantoTool } from "./santo/tools.js";
+import * as cm from "./community-core.js";
 
 globalThis.russobetMemoryRouter = true;
 
@@ -22,8 +24,18 @@ const say = (html) => { app.innerHTML = `<div class="loader">${html}</div>`; };
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
 async function boot() {
-  const provider = createDemoProvider();
-  const odds = { label: "Quote simulate (demo)", loadEntries: (league) => provider.loadOdds(league.info) };
+  // Dati reali (istantanea di football-data.org pubblicata accanto alla pagina); se mancano, campionati simulati.
+  let provider;
+  try {
+    const res = await fetch("snapshot.json");
+    if (!res.ok) throw new Error(String(res.status));
+    provider = createSnapshotProvider(await res.json());
+  } catch {
+    provider = createDemoProvider();
+  }
+  db.meta.provider = { name: provider.name, label: provider.label };
+  db.meta.snapshotAt = provider.createdAt || null;
+  const odds = { label: provider.name === "snapshot" ? "Quote dimostrative" : "Quote simulate (demo)", loadEntries: (league) => provider.loadOdds(league.info) };
   const leagues = await provider.listLeagues();
   for (const [i, info] of leagues.entries()) {
     say(`<span class="spinner"></span><br><br>Il modello si sta addestrando sui risultati di <b>${info.name}</b><br><span class="small">${i + 1} di ${leagues.length} campionati · backtest su 648 configurazioni</span>`);
@@ -92,6 +104,27 @@ function demoSanto(user, text) {
   return { tools: ["cerca_partite", "dettaglio_partita"], reply: `${note}\n\n**${d.casa} - ${d.trasferta}** (${d.campionato})\n- Probabilità: 1 ${fmt(d.probabilita.home)}% · X ${fmt(d.probabilita.draw)}% · 2 ${fmt(d.probabilita.away)}%\n- Gol attesi: ${fmt(d.gol_attesi.home)} - ${fmt(d.gol_attesi.away)}; risultato più probabile ${d.risultati_esatti[0].score}\n- Pronostico: **${d.pronostico.label}** (${fmt(d.pronostico.probability)}%), affidabilità ${d.affidabilita}/100\n${d.value_bet ? `- Value bet: **${d.value_bet.label}** a ${fmt(d.value_bet.odds)} (vantaggio +${fmt(d.value_bet.edge)}%)` : "- Nessun value bet: le quote sono in linea con le probabilità."}` };
 }
 
+// ---- Community demo: salvata in questo browser.
+let memCommunity = ls.get("rb-demo-community", cm.emptyCommunity());
+const saveCommunity = () => ls.set("rb-demo-community", memCommunity);
+function communityApi(parts, method, body, q) {
+  const c = memCommunity;
+  const route = parts.slice(2).join("/");
+  if (method === "GET" && !route) return { posts: cm.feed(c, db, currentUser(), { filter: q.filter }), leaderboard: cm.leaderboard(c, db), santoPick: cm.santoPick(db) };
+  if (method === "GET" && route === "chat") return cm.chatMessages(c, q.after);
+  const user = requireUser();
+  let out;
+  if (route === "posts" && method === "POST") out = cm.createPost(c, db, user, body);
+  else if (route === "chat") out = cm.sendChat(c, user, body.text);
+  else if (parts[3] && parts[4] === "like") out = cm.toggleLike(c, db, user, parts[3]);
+  else if (parts[3] && parts[4] === "comments") out = cm.addComment(c, db, user, parts[3], body.text);
+  else if (parts[3] && parts[4] === "report") out = cm.reportPost(c, user, parts[3]);
+  else if (parts[3] && method === "DELETE") out = cm.deletePost(c, user, parts[3]);
+  else return notFound("Indirizzo");
+  saveCommunity();
+  return out;
+}
+
 async function accountApi(parts, method, body) {
   const route = parts.slice(1).join("/");
   if (route === "auth/register") {
@@ -155,6 +188,7 @@ globalThis.russobetApi = async (url, opts = {}) => {
   const q = Object.fromEntries(u.searchParams);
   const method = opts.method || "GET";
   if (["auth", "me", "santo"].includes(parts[1])) return accountApi(parts, method, opts.body ? JSON.parse(opts.body) : {});
+  if (parts[1] === "community") return communityApi(parts, method, opts.body ? JSON.parse(opts.body) : {}, q);
   if (opts.method === "POST") {
     throw new Error("L'analisi di Santo (ricerca web su squadre e calciatori con Claude) è attiva nella versione installata con la chiave ANTHROPIC_API_KEY.");
   }
@@ -164,7 +198,9 @@ globalThis.russobetApi = async (url, opts = {}) => {
         app: "RussoBet", provider: db.meta.provider, demo: true, embedded: true, updating: false,
         lastFullUpdate: db.meta.lastFullUpdate, lastLiveUpdate: null, nextUpdate: null, lastError: null,
         leagues: Object.keys(db.leagues).length, aiEnabled: false, aiModel: null,
-        bannerText: "<b>Demo online</b> · squadre, calciatori, risultati e quote sono simulati; il motore di calcolo è quello reale e gira nel tuo browser. La versione installata usa campionati e quote reali e Santo con l'AI.",
+        bannerText: db.meta.snapshotAt
+          ? `<b>Demo online con dati reali</b> · campionati, squadre, risultati, classifiche e marcatori di football-data.org aggiornati al ${new Date(db.meta.snapshotAt).toLocaleString("it-IT", { dateStyle: "short", timeStyle: "short" })}. Le quote sono dimostrative, non di bookmaker reali. La versione installata si aggiorna da sola, usa le quote vere e Santo con l'AI.`
+          : "<b>Demo online</b> · squadre, calciatori, risultati e quote sono simulati; il motore di calcolo è quello reale e gira nel tuo browser.",
         odds: db.meta.odds,
         aiNote: "Nella versione installata, con la chiave Anthropic, Santo avvia una ricerca web su squadre e calciatori (infortuni, squalifiche, formazioni, motivazioni) e la incrocia con il modello per un pronostico ragionato. Nella demo online l'analisi AI non è attiva.",
       };

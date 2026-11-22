@@ -1,8 +1,26 @@
 // Logica delle API REST, indipendente da Express: la usano il server Node e la demo nel browser.
 import { isFinished } from "./engine/model.js";
 
+// Partita di cartello dei prossimi 7 giorni: quella tra le squadre meglio piazzate.
+function featuredMatch(l) {
+  const rank = new Map((l.standings?.[0] || []).map((r) => [r.team.id, r.rank]));
+  const until = Date.now() + 7 * 864e5;
+  let best = null;
+  for (const [id, p] of Object.entries(l.predictions || {})) {
+    const m = l.matches.find((x) => x.id === id);
+    if (!m || Date.parse(m.date) > until) continue;
+    const score = (rank.get(m.home.id) ?? 30) + (rank.get(m.away.id) ?? 30);
+    if (!best || score < best.score) best = { score, m, p };
+  }
+  if (!best) return null;
+  const { m, p } = best;
+  return { id: m.id, date: m.date, home: m.home, away: m.away, probabilities: p.probabilities, mainPick: p.mainPick, topValue: p.odds?.topValue ? { key: p.odds.topValue.key, odds: p.odds.topValue.best, edge: p.odds.topValue.edge } : null };
+}
+
 const leagueSummary = (l) => ({
   ...l.info,
+  leader: l.standings?.[0]?.[0] ? { team: l.standings[0][0].team, points: l.standings[0][0].points, played: l.standings[0][0].played } : null,
+  featured: featuredMatch(l),
   teams: (l.standings?.[0] || []).length,
   played: l.matches.filter(isFinished).length,
   total: l.matches.length,

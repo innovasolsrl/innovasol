@@ -67,7 +67,7 @@ function oddButton(m, key, label, o, fallback) {
   const val = o?.value;
   const price = o?.odds ?? null;
   const tip = o ? `Miglior quota ${odds(price)} (${o.bookmaker}) · vantaggio ${signed(o.edge)}` : `Quota equa RussoBet ${odds(fallback)}`;
-  return `<button class="ob ${val ? "val" : ""} ${inSlip(m.id, key) ? "on" : ""}" data-add="${esc(m.id)}|${key}" data-tip="${esc(tip)}" ${m.status !== "NS" ? "disabled" : ""}>
+  return `<button class="ob ${val ? "val" : ""} ${inSlip(m.id, key) ? "on" : ""}" data-add="${esc(m.id)}|${key}" data-tip="${esc(tip)}" ${m.status !== "NS" || Date.parse(m.date) < Date.now() ? "disabled" : ""}>
     <span>${label}</span><b class="tnum">${price ? odds(price) : `<i>${odds(fallback)}</i>`}</b></button>`;
 }
 
@@ -190,9 +190,11 @@ function renderSlip() {
     if (!me) { panel.hidden = true; navigate("login"); return; }
     save.disabled = true;
     try {
-      await send("/api/me/slips", { selections: slip.map((s) => ({ matchId: s.matchId, key: s.key })), stake: Number(store.get("rb-stake", 5)) || 0 });
+      const saved = await send("/api/me/slips", { selections: slip.map((s) => ({ matchId: s.matchId, key: s.key })), stake: Number(store.get("rb-stake", 5)) || 0 });
       slip = []; store.set("rb-slip", slip); renderSlip(); route();
-      panel.querySelector(".slip-body").insertAdjacentHTML("afterbegin", `<p class="ok">✓ Schedina salvata nel tuo profilo.</p>`);
+      panel.querySelector(".slip-body").insertAdjacentHTML("afterbegin", `<div class="saved-box"><p class="ok">✓ Pronostico salvato nel tuo profilo.</p><div class="row-btns"><button class="btn" id="slip-ticket">⤓ Scarica il pronostico</button><button class="btn ghost" id="slip-share">Condividi in Community</button></div></div>`);
+      document.getElementById("slip-share").onclick = () => { cmState.preselect = saved.id; panel.hidden = true; renderSlip(); navigate("community"); };
+      document.getElementById("slip-ticket").onclick = () => openTicket(saved);
     } catch (err) {
       save.disabled = false;
       panel.querySelector("#slip-msg").textContent = err.message;
@@ -255,7 +257,9 @@ async function pageHome() {
   };
 
   $app.innerHTML = `
-    <div class="page-head"><div><h1>Pronostici calcio</h1><p class="sub">Percentuali di vincita calcolate su classifica, partite giocate, forma, squadre e calciatori. Aggiornamento automatico.</p></div></div>
+    ${leagueCarousel(leagues)}
+    ${leagueTicker(leagues)}
+    <div class="page-head"><div><h1>Pronostici calcio</h1><p class="sub">Percentuali di vincita calcolate su classifica, partite giocate, forma, squadre e calciatori, confrontate con le quote dei bookmaker. Aggiornamento automatico.</p></div></div>
     <div class="grid kpis">
       <div class="card kpi"><div class="label">Campionati monitorati</div><div class="value tnum">${leagues.length}</div><div class="hint">${new Set(leagues.map((l) => l.country)).size} nazioni e competizioni</div></div>
       <div class="card kpi"><div class="label">Partite pronosticate</div><div class="value tnum">${upcoming.length}</div><div class="hint">nei prossimi 7 giorni</div></div>
@@ -284,6 +288,7 @@ async function pageHome() {
       </div>
       <div id="list"></div>
     </div>`;
+  startCarousel();
   document.getElementById("f-league").value = state.league;
   document.querySelectorAll("[data-range]").forEach((b) => b.onclick = () => { state.range = b.dataset.range; render(); });
   document.querySelectorAll("[data-conf]").forEach((b) => b.onclick = () => { state.minConf = Number(b.dataset.conf); render(); });
@@ -597,6 +602,262 @@ async function pagePerformance() {
     </div>`;
 }
 
+// ---------------------------------------------------------------- Pronostico scaricabile (PNG / PDF)
+function loadImage(src) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+}
+function fitText(ctx, text, maxW) {
+  let t = String(text);
+  if (ctx.measureText(t).width <= maxW) return t;
+  while (t.length > 1 && ctx.measureText(t + "…").width > maxW) t = t.slice(0, -1);
+  return t + "…";
+}
+
+async function drawTicket(s) {
+  const W = 1080, PAD = 64, ROW = 168;
+  const H = 300 + s.selections.length * ROW + 380 + 150;
+  const c = document.createElement("canvas");
+  c.width = W; c.height = H;
+  const ctx = c.getContext("2d");
+  const font = (w, px) => `${w} ${px}px Inter, "Segoe UI", Arial, sans-serif`;
+  try { await document.fonts?.ready; } catch { /* font di sistema */ }
+
+  // Sfondo e intestazione
+  ctx.fillStyle = "#0a0f1c"; ctx.fillRect(0, 0, W, H);
+  const g = ctx.createLinearGradient(0, 0, W, 260);
+  g.addColorStop(0, "#c4142c"); g.addColorStop(1, "#5b0a16");
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, 250);
+  ctx.fillStyle = "rgba(245,179,1,.9)"; ctx.fillRect(0, 250, W, 6);
+  const logo = await loadImage(document.querySelector(".brand img")?.src || "/logo.svg");
+  if (logo) ctx.drawImage(logo, PAD, 52, 92, 92);
+  ctx.fillStyle = "#fff"; ctx.font = font(800, 54); ctx.fillText("Russo", PAD + 116, 112);
+  const rw = ctx.measureText("Russo").width;
+  ctx.fillStyle = "#f5b301"; ctx.fillText("Bet", PAD + 116 + rw, 112);
+  ctx.fillStyle = "rgba(255,255,255,.85)"; ctx.font = font(600, 26); ctx.fillText("Pronostici calcio professionali", PAD + 118, 150);
+  ctx.textAlign = "right";
+  ctx.fillStyle = "#fff"; ctx.font = font(800, 34);
+  ctx.fillText(s.selections.length > 1 ? `MULTIPLA ×${s.selections.length}` : "SINGOLA", W - PAD, 100);
+  ctx.font = font(500, 24); ctx.fillStyle = "rgba(255,255,255,.85)";
+  ctx.fillText(`Codice RB-${String(s.id).slice(0, 8).toUpperCase()}`, W - PAD, 140);
+  ctx.fillText(new Date(s.createdAt || Date.now()).toLocaleString("it-IT", { dateStyle: "medium", timeStyle: "short" }), W - PAD, 176);
+  ctx.textAlign = "left";
+  ctx.fillStyle = "#fff"; ctx.font = font(800, 40); ctx.fillText("Il mio pronostico", PAD, 222);
+
+  // Selezioni
+  let y = 300;
+  for (const x of s.selections) {
+    roundRect(ctx, PAD, y - 14, W - PAD * 2, ROW - 18, 22);
+    ctx.fillStyle = "#121a2b"; ctx.fill();
+    ctx.strokeStyle = "#26324f"; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = "#8591ad"; ctx.font = font(600, 22);
+    ctx.fillText(fitText(ctx, `${x.league || ""} · ${new Date(x.date).toLocaleString("it-IT", { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}`, 640), PAD + 28, y + 24);
+    ctx.fillStyle = "#eef1f7"; ctx.font = font(700, 32);
+    ctx.fillText(fitText(ctx, `${x.home} - ${x.away}`, 680), PAD + 28, y + 66);
+    ctx.fillStyle = "#f5b301"; ctx.font = font(800, 30);
+    const label = fitText(ctx, x.label, 470);
+    ctx.fillText(label, PAD + 28, y + 110);
+    const lw = ctx.measureText(label).width;
+    ctx.fillStyle = "#b3bdd3"; ctx.font = font(500, 22);
+    ctx.fillText(fitText(ctx, `prob. ${pct(x.probability)}${x.bookmaker ? ` · ${x.bookmaker}` : ""}`, 640 - lw), PAD + 28 + lw + 18, y + 108);
+    ctx.textAlign = "right";
+    ctx.fillStyle = "#eef1f7"; ctx.font = font(800, 52);
+    ctx.fillText(x.odds ? odds(x.odds) : "–", W - PAD - 28, y + 76);
+    if (x.status && x.status !== "in attesa") {
+      const col = x.status === "vinta" ? "#22c55e" : x.status === "persa" ? "#f04444" : "#8591ad";
+      ctx.fillStyle = col; ctx.font = font(800, 22);
+      ctx.fillText(`${x.status.toUpperCase()}${x.score ? ` · ${x.score}` : ""}`, W - PAD - 28, y + 112);
+    } else {
+      ctx.fillStyle = "#8591ad"; ctx.font = font(600, 20); ctx.fillText("quota", W - PAD - 28, y + 110);
+    }
+    ctx.textAlign = "left";
+    y += ROW;
+  }
+
+  // Riepilogo
+  const boxY = y + 6;
+  roundRect(ctx, PAD, boxY, W - PAD * 2, 330, 24);
+  const gb = ctx.createLinearGradient(0, boxY, 0, boxY + 330);
+  gb.addColorStop(0, "#18223a"); gb.addColorStop(1, "#121a2b");
+  ctx.fillStyle = gb; ctx.fill();
+  ctx.strokeStyle = "rgba(245,179,1,.55)"; ctx.lineWidth = 2; ctx.stroke();
+  const rows = [
+    ["Quota totale", odds(s.combinedOdds)],
+    ["Probabilità RussoBet", pct(s.probability)],
+    ["Valore atteso", signed(s.expectedValue)],
+    ["Importo indicativo", money(s.stake)],
+  ];
+  rows.forEach(([k, v], i) => {
+    const ry = boxY + 62 + i * 52;
+    ctx.fillStyle = "#b3bdd3"; ctx.font = font(500, 28); ctx.fillText(k, PAD + 32, ry);
+    ctx.textAlign = "right"; ctx.fillStyle = "#eef1f7"; ctx.font = font(800, 30); ctx.fillText(v, W - PAD - 32, ry); ctx.textAlign = "left";
+  });
+  ctx.fillStyle = "#26324f"; ctx.fillRect(PAD + 32, boxY + 250, W - PAD * 2 - 64, 2);
+  ctx.fillStyle = "#eef1f7"; ctx.font = font(700, 30); ctx.fillText("Vincita potenziale", PAD + 32, boxY + 300);
+  ctx.textAlign = "right"; ctx.fillStyle = "#f5b301"; ctx.font = font(800, 44); ctx.fillText(money(s.potentialReturn), W - PAD - 32, boxY + 304); ctx.textAlign = "left";
+  if (s.status && s.status !== "in attesa") {
+    ctx.save(); ctx.translate(W - 250, 330); ctx.rotate(-0.18);
+    ctx.strokeStyle = s.status === "vinta" ? "#22c55e" : "#f04444"; ctx.lineWidth = 6;
+    roundRect(ctx, -140, -50, 280, 100, 18); ctx.stroke();
+    ctx.fillStyle = ctx.strokeStyle; ctx.font = font(800, 54); ctx.textAlign = "center"; ctx.fillText(s.status.toUpperCase(), 0, 20);
+    ctx.restore();
+  }
+
+  // Piè di pagina
+  ctx.fillStyle = "#8591ad"; ctx.font = font(500, 21); ctx.textAlign = "center";
+  ctx.fillText("Pronostico creato con RussoBet · RussoBet non accetta scommesse.", W / 2, H - 104);
+  ctx.fillText("Le percentuali sono stime, non garanzie di vincita.", W / 2, H - 72);
+  ctx.fillText("Gioco vietato ai minori di 18 anni · Gioca responsabilmente.", W / 2, H - 40);
+  ctx.textAlign = "left";
+  return c;
+}
+
+// PDF di una pagina con l'immagine del biglietto (JPEG), generato senza librerie.
+function pdfFromCanvas(canvas) {
+  const b64 = canvas.toDataURL("image/jpeg", 0.92).split(",")[1];
+  const img = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
+  const pw = 595.28, ph = Math.round((pw * canvas.height / canvas.width) * 100) / 100;
+  const enc = new TextEncoder();
+  const chunks = [];
+  const offsets = [];
+  let len = 0;
+  const push = (part) => { const b = typeof part === "string" ? enc.encode(part) : part; chunks.push(b); len += b.length; };
+  const obj = (n, body) => { offsets[n] = len; push(`${n} 0 obj\n`); for (const p of [].concat(body)) push(p); push("\nendobj\n"); };
+  push("%PDF-1.4\n%\xE2\xE3\xCF\xD3\n");
+  obj(1, "<< /Type /Catalog /Pages 2 0 R >>");
+  obj(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+  obj(3, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pw} ${ph}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>`);
+  obj(4, [`<< /Type /XObject /Subtype /Image /Width ${canvas.width} /Height ${canvas.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${img.length} >>\nstream\n`, img, "\nendstream"]);
+  const content = `q ${pw} 0 0 ${ph} 0 0 cm /Im0 Do Q`;
+  obj(5, [`<< /Length ${content.length} >>\nstream\n`, content, "\nendstream"]);
+  const xref = len;
+  push(`xref\n0 6\n0000000000 65535 f \n${[1, 2, 3, 4, 5].map((n) => `${String(offsets[n]).padStart(10, "0")} 00000 n \n`).join("")}`);
+  push(`trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`);
+  return new Blob(chunks, { type: "application/pdf" });
+}
+
+function downloadBlob(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+async function openTicket(slipData) {
+  const canvas = await drawTicket(slipData);
+  const name = `russobet-pronostico-${String(slipData.id).slice(0, 8)}`;
+  const pngBlob = await new Promise((r) => canvas.toBlob(r, "image/png"));
+  const file = pngBlob && typeof File === "function" ? new File([pngBlob], `${name}.png`, { type: "image/png" }) : null;
+  const canShare = Boolean(file && navigator.canShare?.({ files: [file] }));
+  const embedded = Boolean(statusData?.embedded);
+  document.getElementById("ticket-modal")?.remove();
+  document.body.insertAdjacentHTML("beforeend", `<div class="modal" id="ticket-modal" role="dialog" aria-modal="true" aria-label="Il tuo pronostico">
+    <div class="modal-box"><div class="slip-head"><h2>Il tuo pronostico</h2><button class="x" id="tk-close" aria-label="Chiudi">×</button></div>
+      <img class="ticket-img" src="${canvas.toDataURL("image/png")}" alt="Biglietto del pronostico RussoBet">
+      <div class="row-btns tk-btns"><button class="btn" id="tk-png">Scarica immagine</button><button class="btn ghost" id="tk-pdf">Scarica PDF</button>${canShare ? `<button class="btn ghost" id="tk-share">Condividi</button>` : ""}</div>
+      <p class="muted small" id="tk-msg">${embedded ? "Nella demo online il browser blocca i download: tieni premuta l'immagine (o clic destro) e scegli «Salva immagine». Nella versione installata i pulsanti scaricano PNG e PDF." : "L'immagine è pronta per WhatsApp, Telegram e social. Il PDF è in formato A4 per stampa e archivio."}</p>
+    </div></div>`);
+  const modal = document.getElementById("ticket-modal");
+  const close = () => modal.remove();
+  modal.addEventListener("click", (e) => { if (e.target === modal) close(); });
+  document.getElementById("tk-close").onclick = close;
+  document.addEventListener("keydown", function esc(e) { if (e.key === "Escape") { close(); document.removeEventListener("keydown", esc); } });
+  document.getElementById("tk-png").onclick = () => pngBlob && downloadBlob(pngBlob, `${name}.png`);
+  document.getElementById("tk-pdf").onclick = () => downloadBlob(pdfFromCanvas(canvas), `${name}.pdf`);
+  const share = document.getElementById("tk-share");
+  if (share) share.onclick = () => navigator.share({ files: [file], title: "Il mio pronostico RussoBet" }).catch(() => {});
+  document.getElementById("tk-close").focus();
+}
+
+// ---------------------------------------------------------------- Campionati in movimento
+const COUNTRY_COLORS = {
+  italia: ["#0b8f3a", "#ce2b37"], italy: ["#0b8f3a", "#ce2b37"], inghilterra: ["#cf142b", "#1d2a5b"], england: ["#cf142b", "#1d2a5b"],
+  spagna: ["#c60b1e", "#ffc400"], spain: ["#c60b1e", "#ffc400"], germania: ["#dd0000", "#ffce00"], germany: ["#dd0000", "#ffce00"],
+  francia: ["#0055a4", "#ef4135"], france: ["#0055a4", "#ef4135"], brasile: ["#009c3b", "#ffdf00"], brazil: ["#009c3b", "#ffdf00"],
+  netherlands: ["#ae1c28", "#21468b"], portugal: ["#006600", "#ff0000"], europe: ["#003399", "#ffcc00"], world: ["#0b5fa5", "#2bb673"],
+};
+const leagueColors = (l) => COUNTRY_COLORS[String(l.country).toLowerCase()] || [hashColor(l.name), hashColor(l.country + "x")];
+const leagueLogo = (l, cls = "") => (l.logo ? `<img class="${cls}" src="${esc(l.logo)}" alt="" loading="lazy">` : `<span class="${cls} ph">${esc(l.flagEmoji || "⚽")}</span>`);
+
+let carouselTimer = null;
+function leagueCarousel(leagues) {
+  const ls = leagues.filter((l) => l.featured).slice(0, 10);
+  if (!ls.length) return "";
+  return `<section class="lc" aria-roledescription="carosello" aria-label="Campionati in evidenza">
+    <div class="lc-track" id="lc-track">${ls.map((l, i) => {
+      const [c1, c2] = leagueColors(l);
+      const f = l.featured;
+      remember({ ...f, league: l, status: "NS", goals: {}, prediction: { probabilities: f.probabilities, mainPick: f.mainPick } });
+      return `<article class="lc-slide" style="--c1:${c1};--c2:${c2}" aria-roledescription="slide" aria-label="${i + 1} di ${ls.length}: ${esc(l.name)}">
+        ${l.logo ? `<img class="lc-bg" src="${esc(l.logo)}" alt="">` : ""}
+        <div class="lc-info">
+          <div class="lc-logo">${leagueLogo(l)}</div>
+          <div><div class="lc-country">${esc(l.country)}</div><h2>${esc(l.name)}</h2>
+          <div class="lc-meta">${l.leader ? `Capolista <b>${esc(l.leader.team.name)}</b> · ${l.leader.points} pt` : ""}${l.model?.metrics ? ` · modello ${pct(l.model.metrics.accuracy1x2)} di precisione` : ""}</div>
+          <a class="btn sm" href="#/league/${encodeURIComponent(l.id)}">Pronostici del campionato</a></div>
+        </div>
+        <div class="lc-match" data-href="match/${encodeURIComponent(f.id)}" tabindex="0" role="link">
+          <div class="lc-kicker">Partita di cartello · ${esc(fmtDay(f.date))} ${fmtTime(f.date)}</div>
+          <div class="lc-teams"><span>${crest(f.home)}<b>${esc(f.home.name)}</b></span><span class="vs">vs</span><span>${crest(f.away)}<b>${esc(f.away.name)}</b></span></div>
+          ${probBar(f.probabilities)}
+          <div class="lc-pick">Pronostico <b>${esc(f.mainPick.label)}</b> · ${pct(f.mainPick.probability)}${f.topValue ? ` <span class="badge val">◆ Value ${esc(f.topValue.key)} a ${odds(f.topValue.odds)}</span>` : ""}</div>
+        </div>
+      </article>`;
+    }).join("")}</div>
+    <button class="lc-nav prev" aria-label="Campionato precedente">‹</button><button class="lc-nav next" aria-label="Campionato successivo">›</button>
+    <div class="lc-dots">${ls.map((l, i) => `<button aria-label="${esc(l.name)}" data-dot="${i}"></button>`).join("")}</div>
+  </section>`;
+}
+
+function leagueTicker(leagues) {
+  if (leagues.length < 2) return "";
+  const item = (l) => `<a class="tk-item" href="#/league/${encodeURIComponent(l.id)}">${leagueLogo(l)}<span>${esc(l.name)}</span></a>`;
+  const items = leagues.map(item).join("");
+  return `<div class="ticker-row"><div class="ticker" aria-label="Tutti i campionati"><div class="tk-track" style="--dur:${Math.max(25, leagues.length * 4)}s">${items}<span aria-hidden="true" class="tk-dup">${items}</span></div></div><a class="tk-all" href="#/leagues">Tutti i campionati →</a></div>`;
+}
+
+function startCarousel() {
+  clearInterval(carouselTimer);
+  const track = document.getElementById("lc-track");
+  if (!track) return;
+  const root = track.closest(".lc");
+  const n = track.children.length;
+  let i = 0;
+  const go = (k) => {
+    i = (k + n) % n;
+    track.style.transform = `translateX(${-i * 100}%)`;
+    root.querySelectorAll("[data-dot]").forEach((d, j) => d.setAttribute("aria-current", j === i ? "true" : "false"));
+  };
+  const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  let paused = false;
+  const play = () => { clearInterval(carouselTimer); if (!reduce && n > 1) carouselTimer = setInterval(() => { if (!paused && !document.hidden) go(i + 1); }, 5500); };
+  root.querySelector(".prev").onclick = () => { go(i - 1); play(); };
+  root.querySelector(".next").onclick = () => { go(i + 1); play(); };
+  root.querySelectorAll("[data-dot]").forEach((d) => (d.onclick = () => { go(Number(d.dataset.dot)); play(); }));
+  root.addEventListener("mouseenter", () => (paused = true));
+  root.addEventListener("mouseleave", () => (paused = false));
+  root.addEventListener("focusin", () => (paused = true));
+  root.addEventListener("focusout", () => (paused = false));
+  // Scorrimento col dito su mobile.
+  let x0 = null;
+  root.addEventListener("touchstart", (e) => { x0 = e.touches[0].clientX; paused = true; }, { passive: true });
+  root.addEventListener("touchend", (e) => {
+    if (x0 != null) { const dx = e.changedTouches[0].clientX - x0; if (Math.abs(dx) > 40) go(dx < 0 ? i + 1 : i - 1); }
+    x0 = null; paused = false; play();
+  });
+  go(0);
+  play();
+}
+
 // ---------------------------------------------------------------- Value bet
 function valueCard(v) {
   const m = remember(v.match), b = v.bet;
@@ -683,7 +944,7 @@ function slipCard(s) {
     <div class="kv small" style="margin-top:8px"><span>Quota totale · probabilità</span><b class="tnum">${odds(s.combinedOdds)} · ${pct(s.probability)}</b>
       <span>Importo · vincita potenziale</span><b class="tnum">${money(s.stake)} · ${money(s.potentialReturn)}</b>
       <span>Valore atteso</span><b class="tnum ${s.expectedValue > 0 ? "pos" : "neg"}">${signed(s.expectedValue)}</b></div>
-    <div class="row-btns"><span class="muted small">${s.note ? esc(s.note) + " · " : ""}creata ${s.createdAt ? new Date(s.createdAt).toLocaleString("it-IT") : ""}</span><button class="link-btn" data-del-slip="${esc(s.id)}">Elimina</button></div>
+    <div class="row-btns"><span class="muted small">${s.note ? esc(s.note) + " · " : ""}creata ${s.createdAt ? new Date(s.createdAt).toLocaleString("it-IT") : ""}</span><span class="row-btns">${s.status === "in attesa" ? `<button class="btn ghost sm" data-share="${esc(s.id)}">Condividi</button>` : ""}<button class="btn ghost sm" data-ticket="${esc(s.id)}">⤓ Scarica</button><button class="link-btn" data-del-slip="${esc(s.id)}">Elimina</button></span></div>
   </div>`;
 }
 
@@ -723,6 +984,8 @@ async function pageProfile() {
       document.getElementById("s-msg").textContent = "✓ Impostazioni salvate.";
     } catch (err) { document.getElementById("s-msg").textContent = err.message; }
   };
+  document.querySelectorAll("[data-ticket]").forEach((b) => (b.onclick = () => openTicket(slips.find((x) => x.id === b.dataset.ticket))));
+  document.querySelectorAll("[data-share]").forEach((b) => (b.onclick = () => { cmState.preselect = b.dataset.share; navigate("community"); }));
   document.querySelectorAll("[data-del-slip]").forEach((b) => (b.onclick = async () => {
     await api(`/api/me/slips/${encodeURIComponent(b.dataset.delSlip)}`, { method: "DELETE" });
     route();
@@ -822,6 +1085,148 @@ async function askSanto(text) {
   renderMsgs();
 }
 
+// ---------------------------------------------------------------- Community
+const cmState = { filter: "all", tab: "feed", preselect: null, chatTimer: null, lastChat: null };
+
+function slipMini(s) {
+  if (!s) return "";
+  const st = s.status === "vinta" ? "hit" : s.status === "persa" ? "miss" : "";
+  return `<div class="slip-mini">
+    ${s.selections.map((x) => `<div class="sm-row"><span class="sm-match">${esc(x.home)} - ${esc(x.away)}<span class="muted small"> · ${fmtShort(x.date)} ${fmtTime(x.date)}</span></span>
+      <span class="sm-pick"><b>${esc(x.label)}</b>${x.score ? ` <span class="muted small">${esc(x.score)}</span>` : ""}</span>
+      <span class="tnum sm-odds">${odds(x.odds)}</span>${x.status !== "in attesa" ? `<span class="badge ${x.status === "vinta" ? "hit" : x.status === "persa" ? "miss" : ""}">${esc(x.status)}</span>` : ""}</div>`).join("")}
+    <div class="sm-foot"><span>${s.selections.length > 1 ? `Multipla ×${s.selections.length}` : "Singola"} · quota <b class="tnum">${odds(s.combinedOdds)}</b> · prob. <b class="tnum">${pct(s.probability)}</b></span>
+      <span class="badge ${st}">${s.status === "vinta" ? "✓ " : s.status === "persa" ? "✗ " : "◷ "}${esc(s.status)}</span></div>
+  </div>`;
+}
+
+function postCard(p) {
+  const canCopy = p.slip?.selections.some((x) => x.status === "in attesa" && Date.parse(x.date) > Date.now());
+  return `<article class="card post" id="post-${esc(p.id)}">
+    <header class="post-head"><span class="avatar">${esc(p.author.name.slice(0, 1).toUpperCase())}</span>
+      <div><b>${esc(p.author.name)}</b><div class="muted small">${ago(p.createdAt)}</div></div>
+      ${p.mine ? `<button class="link-btn" data-post-del="${esc(p.id)}">Elimina</button>` : me ? `<button class="link-btn" data-post-report="${esc(p.id)}" ${p.reported ? "disabled" : ""}>${p.reported ? "Segnalato" : "Segnala"}</button>` : ""}</header>
+    ${p.text ? `<p class="post-text">${esc(p.text)}</p>` : ""}
+    ${slipMini(p.slip)}
+    <div class="post-actions">
+      <button class="pa ${p.liked ? "on" : ""}" data-like="${esc(p.id)}" aria-pressed="${p.liked}">♥ <span>${p.likes}</span></button>
+      <button class="pa" data-comments="${esc(p.id)}">💬 <span>${p.comments.length}</span></button>
+      ${p.slip && canCopy ? `<button class="pa" data-copy="${esc(p.id)}">⧉ Copia nella mia schedina</button>` : ""}
+      ${p.slip ? `<button class="pa" data-post-ticket="${esc(p.id)}">⤓ Biglietto</button>` : ""}
+    </div>
+    <div class="comments" id="cm-${esc(p.id)}" hidden>
+      ${p.comments.map((c) => `<div class="comment"><b>${esc(c.author.name)}</b> <span class="muted small">${ago(c.createdAt)}</span><div>${esc(c.text)}</div></div>`).join("")}
+      ${me ? `<form class="comment-form" data-comment-form="${esc(p.id)}"><input class="input" maxlength="300" placeholder="Scrivi un commento…" aria-label="Commento"><button class="btn sm" type="submit">Invia</button></form>` : `<p class="muted small"><a href="#/login">Accedi</a> per commentare.</p>`}
+    </div>
+  </article>`;
+}
+
+async function pageCommunity() {
+  const [data, mySlips] = await Promise.all([api(`/api/community?filter=${cmState.filter}`), me ? api("/api/me/slips") : Promise.resolve([])]);
+  const shareable = mySlips.filter((s) => s.status === "in attesa");
+  const posts = data.posts;
+  const pick = data.santoPick;
+  if (pick) remember({ ...pick.match, status: "NS", goals: {}, odds: { [pick.bet.key]: { odds: pick.bet.best, prob: pick.bet.probability } }, detailRows: { [pick.bet.key]: pick.bet } });
+  $app.innerHTML = `
+    <div class="page-head"><div><h1>Community</h1><p class="sub">Condividi i tuoi pronostici, confrontati con gli altri giocatori e segui chi indovina di più.</p></div></div>
+    <div class="cm-tabs chips" role="tablist">${[["feed", "Bacheca"], ["chat", "Chat"], ["top", "Classifica"]].map(([k, l]) => `<button role="tab" data-cmtab="${k}" class="${cmState.tab === k ? "on" : ""}">${l}</button>`).join("")}</div>
+    <div class="cm" data-tab="${cmState.tab}">
+      <section class="cm-feed">
+        ${me ? `<form class="card composer" id="composer">
+          <div class="composer-top"><span class="avatar">${esc(me.name.slice(0, 1).toUpperCase())}</span><textarea class="input" id="cm-text" rows="2" maxlength="500" placeholder="Racconta il tuo pronostico: perché ci credi?"></textarea></div>
+          <div class="composer-bottom">
+            <select class="input" id="cm-slip" aria-label="Schedina da allegare"><option value="">Nessuna schedina allegata</option>${shareable.map((s) => `<option value="${esc(s.id)}" ${cmState.preselect === s.id ? "selected" : ""}>${esc(s.selections.map((x) => `${x.home}-${x.away} ${x.key}`).join(" + ")).slice(0, 80)} · quota ${odds(s.combinedOdds)}</option>`).join("")}</select>
+            <button class="btn" type="submit">Pubblica</button></div>
+          ${shareable.length ? "" : `<p class="muted small">Per allegare un pronostico, crea una schedina toccando le quote e salvala nel profilo.</p>`}
+          <p class="form-msg" id="cm-msg" role="alert"></p>
+        </form>` : `<div class="card composer"><p>Vuoi condividere i tuoi pronostici? <a class="btn sm" href="#/register">Crea un account</a> <a class="btn ghost sm" href="#/login">Accedi</a></p></div>`}
+        <div class="filters"><div class="chips">${[["all", "Tutti i post"], ["mine", "I miei"]].map(([k, l]) => `<button data-cmfilter="${k}" class="${cmState.filter === k ? "on" : ""}" ${k === "mine" && !me ? "disabled" : ""}>${l}</button>`).join("")}</div></div>
+        <div class="posts">${posts.length ? posts.map(postCard).join("") : `<div class="empty">${cmState.filter === "mine" ? "Non hai ancora pubblicato nulla." : "Nessun post ancora: pubblica il primo pronostico della community."}</div>`}</div>
+      </section>
+      <aside class="cm-side">
+        ${pick ? `<div class="card santo-pick"><div class="santo-id">${santoAvatar()}<div><b>Santo</b> <span class="badge val">Pronostico del giorno</span><div class="muted small">Il value bet più interessante delle prossime 48 ore</div></div></div>
+          <div class="vc-teams" style="margin-top:10px">${esc(pick.match.home.name)} - ${esc(pick.match.away.name)}</div>
+          <div class="muted small">${esc(pick.match.league.name)} · ${fmtDay(pick.match.date)} ${fmtTime(pick.match.date)}</div>
+          <div class="vc-main" style="margin-top:8px"><span class="badge val">◆ ${esc(pick.bet.label)}</span><span class="vc-odds tnum">${odds(pick.bet.best)}</span></div>
+          <div class="muted small">Probabilità RussoBet ${pct(pick.bet.probability)} · vantaggio ${signed(pick.bet.edge)} · ${esc(pick.bet.bestBookmaker)}</div>
+          <div class="row-btns" style="margin-top:10px"><button class="btn ghost sm" data-add="${esc(pick.match.id)}|${esc(pick.bet.key)}">+ Schedina</button><a class="link-btn" href="#/match/${encodeURIComponent(pick.match.id)}">Analisi completa</a></div></div>` : ""}
+        <div class="card cm-chat"><div class="card-head"><h2>Chat live</h2><span class="muted small"><span class="dot"></span> aggiornata in tempo reale</span></div>
+          <div class="chat-msgs" id="chat-msgs" aria-live="polite"></div>
+          ${me ? `<form class="chat-form" id="chat-form"><input class="input" id="chat-input" maxlength="280" placeholder="Scrivi in chat…" aria-label="Messaggio"><button class="btn sm" type="submit">Invia</button></form><p class="form-msg" id="chat-msg"></p>` : `<p class="muted small"><a href="#/login">Accedi</a> per scrivere in chat.</p>`}
+          <p class="muted small">Rispetta gli altri giocatori. Link e spam vengono rimossi; i post segnalati da più utenti vengono nascosti.</p></div>
+        <div class="card cm-top"><h2>Classifica tipster</h2>
+          ${data.leaderboard.length ? `<div class="table-wrap"><table><thead><tr><th>#</th><th>Giocatore</th><th class="num">Schedine</th><th class="num">Vinte</th><th class="num">Profitto</th></tr></thead><tbody>
+            ${data.leaderboard.map((r, i) => `<tr><td>${i + 1}</td><td><b>${esc(r.name)}</b></td><td class="num">${r.slips}</td><td class="num">${pct(r.rate)}</td><td class="num ${r.profit >= 0 ? "pos" : "neg"}">${r.profit >= 0 ? "+" : ""}${String(r.profit).replace(".", ",")} u</td></tr>`).join("")}</tbody></table></div>`
+            : `<p class="muted">La classifica si forma con le schedine condivise e concluse. Profitto in unità: puntata fissa di 1 unità alla quota della schedina.</p>`}
+        </div>
+      </aside>
+    </div>`;
+
+  document.querySelectorAll("[data-cmtab]").forEach((b) => (b.onclick = () => { cmState.tab = b.dataset.cmtab; document.querySelector(".cm").dataset.tab = cmState.tab; document.querySelectorAll("[data-cmtab]").forEach((x) => x.classList.toggle("on", x === b)); }));
+  document.querySelectorAll("[data-cmfilter]").forEach((b) => (b.onclick = () => { cmState.filter = b.dataset.cmfilter; route(); }));
+  const composer = document.getElementById("composer");
+  if (composer) composer.onsubmit = async (e) => {
+    e.preventDefault();
+    const btn = composer.querySelector("button[type=submit]");
+    btn.disabled = true;
+    try {
+      await send("/api/community/posts", { text: document.getElementById("cm-text").value, slipId: document.getElementById("cm-slip").value || null });
+      cmState.preselect = null; cmState.filter = "all";
+      route();
+    } catch (err) { document.getElementById("cm-msg").textContent = err.message; btn.disabled = false; }
+  };
+  const replace = (p) => { const el = document.getElementById(`post-${p.id}`); if (el) { const open = !el.querySelector(".comments").hidden; el.outerHTML = postCard(p); if (open) document.getElementById(`cm-${p.id}`).hidden = false; bindPosts(); } };
+  const byId = (id) => posts.find((p) => p.id === id);
+  function bindPosts() {
+    document.querySelectorAll("[data-like]").forEach((b) => (b.onclick = async () => { if (!me) return navigate("login"); replace(await send(`/api/community/posts/${encodeURIComponent(b.dataset.like)}/like`, {})); }));
+    document.querySelectorAll("[data-comments]").forEach((b) => (b.onclick = () => { const el = document.getElementById(`cm-${b.dataset.comments}`); el.hidden = !el.hidden; el.querySelector("input")?.focus(); }));
+    document.querySelectorAll("[data-comment-form]").forEach((f) => (f.onsubmit = async (e) => {
+      e.preventDefault();
+      const input = f.querySelector("input");
+      try { const p = await send(`/api/community/posts/${encodeURIComponent(f.dataset.commentForm)}/comments`, { text: input.value }); const i = posts.findIndex((x) => x.id === p.id); posts[i] = p; replace(p); }
+      catch (err) { input.value = ""; input.placeholder = err.message; }
+    }));
+    document.querySelectorAll("[data-post-report]").forEach((b) => (b.onclick = async () => { await send(`/api/community/posts/${encodeURIComponent(b.dataset.postReport)}/report`, {}); b.textContent = "Segnalato"; b.disabled = true; }));
+    document.querySelectorAll("[data-post-del]").forEach((b) => (b.onclick = async () => { await api(`/api/community/posts/${encodeURIComponent(b.dataset.postDel)}`, { method: "DELETE" }); route(); }));
+    document.querySelectorAll("[data-copy]").forEach((b) => (b.onclick = () => {
+      const p = byId(b.dataset.copy);
+      const sel = p.slip.selections.filter((x) => x.status === "in attesa" && Date.parse(x.date) > Date.now());
+      for (const x of sel) { slip = slip.filter((s) => s.matchId !== x.matchId); slip.push({ matchId: x.matchId, key: x.key, label: x.label, home: x.home, away: x.away, date: x.date, odds: x.odds, probability: x.probability }); }
+      store.set("rb-slip", slip); renderSlip();
+      document.getElementById("slip").hidden = false; renderSlip();
+    }));
+    document.querySelectorAll("[data-post-ticket]").forEach((b) => (b.onclick = () => { const p = byId(b.dataset.postTicket); openTicket({ ...p.slip, id: p.slip.id || p.id }); }));
+  }
+  bindPosts();
+
+  // Chat live: aggiornamento periodico finché la pagina è aperta.
+  cmState.lastChat = null;
+  const box = document.getElementById("chat-msgs");
+  const renderChat = (list, append) => {
+    const html = list.map((m) => `<div class="chat-line ${me && m.author.id === me.id ? "mine" : ""}"><b>${esc(m.author.name)}</b> <span class="muted small">${fmtTime(m.createdAt)}</span><div>${esc(m.text)}</div></div>`).join("");
+    if (append) box.insertAdjacentHTML("beforeend", html); else box.innerHTML = html || `<p class="muted small">Nessun messaggio: saluta la community!</p>`;
+    if (list.length) cmState.lastChat = list[list.length - 1].createdAt;
+    box.scrollTop = box.scrollHeight;
+  };
+  renderChat(await api("/api/community/chat"), false);
+  clearInterval(cmState.chatTimer);
+  cmState.chatTimer = setInterval(async () => {
+    if (document.hidden || !document.getElementById("chat-msgs")) return;
+    try { const list = await api(`/api/community/chat${cmState.lastChat ? `?after=${encodeURIComponent(cmState.lastChat)}` : ""}`); if (list.length) { if (!cmState.lastChat) box.innerHTML = ""; renderChat(list, true); } } catch { /* riprova al prossimo giro */ }
+  }, 6000);
+  const chatForm = document.getElementById("chat-form");
+  if (chatForm) chatForm.onsubmit = async (e) => {
+    e.preventDefault();
+    const input = document.getElementById("chat-input");
+    try {
+      const m = await send("/api/community/chat", { text: input.value });
+      input.value = ""; document.getElementById("chat-msg").textContent = "";
+      if (!cmState.lastChat) box.innerHTML = "";
+      renderChat([m], true);
+    } catch (err) { document.getElementById("chat-msg").textContent = err.message; }
+  };
+}
+
 // ---------------------------------------------------------------- Router
 // Router: usa l'hash dell'indirizzo, oppure (demo incorporata) un percorso tenuto in memoria.
 const memoryRouter = Boolean(globalThis.russobetMemoryRouter);
@@ -839,10 +1244,13 @@ document.addEventListener("click", (e) => {
 });
 
 async function route() {
+  clearInterval(carouselTimer);
+  clearInterval(cmState.chatTimer);
   const hash = currentPath();
   const [name, ...rest] = hash.split("/");
   const arg = decodeURIComponent(rest.join("/"));
-  document.querySelectorAll("#nav a").forEach((a) => a.classList.toggle("active", a.dataset.route === (name === "league" ? "leagues" : name === "match" ? "" : name || "home")));
+  const active = name === "league" ? "leagues" : name === "match" ? "" : name === "login" || name === "register" ? "profile" : name || "home";
+  document.querySelectorAll("#nav a, #tabbar a").forEach((a) => a.classList.toggle("active", a.dataset.route === active));
   document.body.classList.toggle("page-santo", name === "santo");
   try {
     if (!name) await pageHome();
@@ -854,6 +1262,7 @@ async function route() {
     else if (name === "login" || name === "register") await pageAuth(name);
     else if (name === "profile") await pageProfile();
     else if (name === "santo") await pageSanto();
+    else if (name === "community") await pageCommunity();
     else $app.innerHTML = `<div class="empty">Pagina non trovata.</div>`;
   } catch (err) {
     $app.innerHTML = `<div class="empty">Impossibile caricare i dati: ${esc(err.message)}</div>`;
@@ -873,6 +1282,12 @@ document.addEventListener("mousemove", (e) => {
 });
 
 if (!memoryRouter) window.addEventListener("hashchange", () => { window.scrollTo(0, 0); route(); });
+const menuBtn = document.getElementById("menu-btn");
+if (menuBtn) {
+  const nav = document.getElementById("nav");
+  menuBtn.onclick = () => { const open = !nav.classList.contains("open"); nav.classList.toggle("open", open); menuBtn.setAttribute("aria-expanded", String(open)); };
+  nav.addEventListener("click", (e) => { if (e.target.closest("a")) { nav.classList.remove("open"); menuBtn.setAttribute("aria-expanded", "false"); } });
+}
 await Promise.all([refreshStatus(), refreshMe()]);
 mountSlip();
 route();
