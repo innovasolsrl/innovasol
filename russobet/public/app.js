@@ -5,7 +5,9 @@ const $banner = document.getElementById("banner");
 const $tip = document.getElementById("tooltip");
 
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+// In modalità demo (pagina unica) le API sono servite nel browser da globalThis.russobetApi.
 const api = async (url, opts) => {
+  if (globalThis.russobetApi) return globalThis.russobetApi(url, opts);
   const res = await fetch(url, opts);
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || `Errore ${res.status}`);
@@ -42,7 +44,7 @@ function leagueIcon(l) {
 }
 function probBar(p, { large = false } = {}) {
   if (!p) return "";
-  const seg = (cls, label, v) => `<div class="seg ${cls}" style="flex:${Math.max(v, 0.5)}" data-tip="${esc(label)}: ${pct(v)}">${v >= 9 ? `${label} ${Math.round(v)}%` : ""}</div>`;
+  const seg = (cls, label, v) => `<div class="seg ${cls}" style="flex:${Math.max(v, 0.5)}" data-tip="${esc(label)}: ${pct(v)}">${v >= 13 ? `${label} ${Math.round(v)}%` : ""}</div>`;
   return `<div class="probbar ${large ? "lg" : ""}" role="img" aria-label="1 ${pct(p.home)}, X ${pct(p.draw)}, 2 ${pct(p.away)}">
     ${seg("h", "1", p.home)}${seg("d", "X", p.draw)}${seg("a", "2", p.away)}</div>`;
 }
@@ -89,7 +91,9 @@ async function refreshStatus() {
       ? `<span class="pill upd"><span class="dot busy"></span>Aggiornamento ${s.progress ? `${s.progress.done}/${s.progress.total}` : "…"}</span>`
       : `<span class="pill upd" title="Prossimo aggiornamento: ${s.nextUpdate ? new Date(s.nextUpdate).toLocaleString("it-IT") : "–"}"><span class="dot"></span>Aggiornato ${ago(s.lastLiveUpdate && s.lastLiveUpdate > s.lastFullUpdate ? s.lastLiveUpdate : s.lastFullUpdate)}</span>`;
     $status.innerHTML = `<span class="pill src">Dati: ${esc(s.provider?.label)}</span>${s.aiEnabled ? `<span class="pill" style="color:var(--gold)">★ AI attiva</span>` : ""}${upd}`;
-    $banner.innerHTML = s.demo
+    $banner.innerHTML = s.bannerText
+      ? `<div class="banner"><div class="wrap">${s.bannerText}</div></div>`
+      : s.demo
       ? `<div class="banner"><div class="wrap"><b>Modalità demo</b> · squadre e risultati sono simulati. Inserisci una chiave API-Football o football-data.org nel file <code>.env</code> per i campionati reali.</div></div>`
       : s.lastError ? `<div class="banner"><div class="wrap">Ultimo aggiornamento non riuscito: ${esc(s.lastError)}</div></div>` : "";
   } catch {
@@ -277,6 +281,7 @@ function heatmap(grid, home, away) {
 function aiSection(m) {
   const a = m.aiAnalysis;
   if (!statusData?.aiEnabled && !a) {
+    if (statusData?.aiNote) return `<div class="card ai-box"><h2>★ Analista AI</h2><p class="muted">${esc(statusData.aiNote)}</p></div>`;
     return `<div class="card ai-box"><h2>★ Analista AI</h2><p class="muted">L'analista AI non è attivo. Imposta <code>ANTHROPIC_API_KEY</code> nel file <code>.env</code> per ottenere una ricerca approfondita su squadre e calciatori (infortuni, formazioni, motivazioni) e un pronostico ragionato.</p></div>`;
   }
   if (!a) {
@@ -418,20 +423,35 @@ async function pagePerformance() {
     <div class="grid two">
       <div class="card"><h2>Per fascia di affidabilità</h2><div class="table-wrap"><table><thead><tr><th>Affidabilità</th><th class="num">Verificati</th><th class="num">Vinti</th></tr></thead>
         <tbody>${p.byConfidence.map((b) => `<tr><td>${b.range}</td><td class="num">${b.total ?? 0}</td><td class="num">${b.rate != null ? pct(b.rate) : "–"}</td></tr>`).join("")}</tbody></table></div>
-        <p class="muted small">${p.settled} pronostici verificati · ${p.pending} in attesa del risultato.</p></div>
+        <p class="muted small">${p.settled} pronostici verificati${p.backfilled ? ` (di cui ${p.backfilled} con verifica retroattiva: calcolati usando solo le partite precedenti)` : ""} · ${p.pending} in attesa del risultato.</p></div>
       <div class="card"><h2>Modelli per campionato (backtest)</h2><div class="table-wrap"><table><thead><tr><th>Campionato</th><th class="num">Gen.</th><th class="num">Test</th><th class="num">1X2</th><th class="num">U/O 2.5</th><th class="num">vs baseline</th></tr></thead>
         <tbody>${p.models.sort((a, b) => b.accuracy1x2 - a.accuracy1x2).map((x) => `<tr><td><a href="#/league/${encodeURIComponent(x.id)}">${esc(x.name)}</a> <span class="muted small">${esc(x.country)}</span></td><td class="num">${x.generation}</td><td class="num">${x.tested}</td><td class="num">${pct(x.accuracy1x2)}</td><td class="num">${pct(x.accuracyOver25)}</td><td class="num">${x.improvementVsBaseline > 0 ? "+" : ""}${pct(x.improvementVsBaseline)}</td></tr>`).join("") || `<tr><td colspan="6" class="muted">Nessun modello calibrato.</td></tr>`}</tbody></table></div></div>
     </div>
     <div class="card section"><h2>Ultimi pronostici verificati</h2>
       ${p.recent.length ? `<div class="table-wrap"><table><thead><tr><th>Data</th><th>Partita</th><th class="num">Risultato</th><th>Pronostico</th><th class="num">Prob.</th><th>Esito</th></tr></thead><tbody>
-        ${p.recent.map((r) => `<tr><td class="muted">${fmtShort(r.date)}</td><td><a href="#/match/${encodeURIComponent(r.matchId)}">${esc(r.home)} - ${esc(r.away)}</a></td><td class="num"><b>${esc(r.score)}</b></td><td>${esc(r.mainPick.label)}</td><td class="num">${pct(r.mainPick.probability)}</td><td>${outcomeBadge(r.hitMain)}</td></tr>`).join("")}
+        ${p.recent.map((r) => `<tr><td class="muted">${fmtShort(r.date)}</td><td><a href="#/match/${encodeURIComponent(r.matchId)}">${esc(r.home)} - ${esc(r.away)}</a></td><td class="num"><b>${esc(r.score)}</b></td><td>${esc(r.mainPick.label)}</td><td class="num">${pct(r.mainPick.probability)}</td><td>${outcomeBadge(r.hitMain)}${r.backfilled ? ` <span class="badge" title="Pronostico ricalcolato con i soli dati precedenti alla partita">retroattivo</span>` : ""}</td></tr>`).join("")}
       </tbody></table></div>` : `<div class="empty">I primi pronostici verranno verificati al termine delle prossime partite.</div>`}
     </div>`;
 }
 
 // ---------------------------------------------------------------- Router
+// Router: usa l'hash dell'indirizzo, oppure (demo incorporata) un percorso tenuto in memoria.
+const memoryRouter = Boolean(globalThis.russobetMemoryRouter);
+let memoryPath = "";
+const currentPath = () => (memoryRouter ? memoryPath : location.hash.replace(/^#\/?/, ""));
+function navigate(path) {
+  if (memoryRouter) { memoryPath = path; window.scrollTo(0, 0); route(); }
+  else location.hash = "#/" + path;
+}
+document.addEventListener("click", (e) => {
+  const a = e.target.closest('a[href^="#/"], a[href="#"]');
+  if (!a || !memoryRouter) return;
+  e.preventDefault();
+  navigate(a.getAttribute("href").replace(/^#\/?/, ""));
+});
+
 async function route() {
-  const hash = location.hash.replace(/^#\/?/, "");
+  const hash = currentPath();
   const [name, ...rest] = hash.split("/");
   const arg = decodeURIComponent(rest.join("/"));
   document.querySelectorAll("#nav a").forEach((a) => a.classList.toggle("active", a.dataset.route === (name === "league" ? "leagues" : name === "match" ? "" : name || "home")));
@@ -459,7 +479,7 @@ document.addEventListener("mousemove", (e) => {
   $tip.style.top = e.clientY + 14 + "px";
 });
 
-window.addEventListener("hashchange", () => { window.scrollTo(0, 0); route(); });
+if (!memoryRouter) window.addEventListener("hashchange", () => { window.scrollTo(0, 0); route(); });
 await refreshStatus();
 route();
 setInterval(refreshStatus, 30000);

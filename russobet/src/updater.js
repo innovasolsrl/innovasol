@@ -4,96 +4,16 @@ import * as store from "./store.js";
 import { config } from "./config.js";
 import { createProvider } from "./providers/index.js";
 import { calibrateLeague } from "./engine/calibrator.js";
-import { buildContext, predictMatch, isFinished, DEFAULT_PARAMS } from "./engine/model.js";
+import { isFinished } from "./engine/model.js";
+import { computeLeaguePredictions as computeLeaguePredictionsPure, backfillLedger } from "./engine/ledger.js";
+export { evaluateMarket } from "./engine/ledger.js";
 
 let provider = null;
 export const getProvider = () => (provider ||= createProvider());
 
-const HORIZON_DAYS = 14;
 const log = (...a) => console.log(new Date().toISOString(), "[updater]", ...a);
 
-export function computeLeaguePredictions(league) {
-  const params = league.model?.params || DEFAULT_PARAMS;
-  const ctx = buildContext(league, params);
-  const now = Date.now();
-  const until = now + HORIZON_DAYS * 864e5;
-  const predictions = {};
-  for (const m of league.matches) {
-    const t = Date.parse(m.date);
-    if (m.status !== "NS" || t < now - 3 * 3600e3 || t > until) continue;
-    predictions[m.id] = predictMatch(m, ctx);
-  }
-  league.predictions = predictions;
-  freezeAndSettle(league);
-}
-
-// Il pronostico viene "congelato" fino al calcio d'inizio, poi confrontato con il risultato reale.
-function freezeAndSettle(league) {
-  const db = store.get();
-  for (const [id, p] of Object.entries(league.predictions)) {
-    const prev = db.predictions[id];
-    if (prev?.settled) continue;
-    const m = league.matches.find((x) => x.id === id);
-    db.predictions[id] = {
-      matchId: id,
-      leagueId: league.info.id,
-      date: m.date,
-      home: m.home.name,
-      away: m.away.name,
-      probabilities: p.probabilities,
-      mainPick: p.mainPick,
-      bestBet: p.bestBet,
-      over25: p.markets.find((x) => x.key === "O2.5").probability,
-      btts: p.markets.find((x) => x.key === "GG").probability,
-      confidence: p.confidence,
-      ai: db.ai[id] ? { probabilities: db.ai[id].probabilities, pick: db.ai[id].pick } : null,
-      frozenAt: new Date().toISOString(),
-    };
-  }
-  for (const m of league.matches) {
-    const entry = db.predictions[m.id];
-    if (!entry || entry.settled || !isFinished(m)) continue;
-    const h = m.goals.home, a = m.goals.away;
-    const res = h > a ? "1" : h === a ? "X" : "2";
-    const hit = (key) => evaluateMarket(key, h, a);
-    const top = Object.entries(entry.probabilities).reduce((x, y) => (y[1] > x[1] ? y : x))[0];
-    Object.assign(entry, {
-      settled: true,
-      score: `${h}-${a}`,
-      result: res,
-      hit1x2: { home: "1", draw: "X", away: "2" }[top] === res,
-      hitMain: hit(entry.mainPick.key),
-      hitBest: hit(entry.bestBet.key),
-      hitOver25: (entry.over25 > 50) === h + a > 2,
-      hitBtts: (entry.btts > 50) === (h > 0 && a > 0),
-      hitAi: entry.ai ? hit(entry.ai.pick.market) : null,
-    });
-  }
-}
-
-export function evaluateMarket(key, h, a) {
-  const g = h + a;
-  switch (key) {
-    case "1": return h > a;
-    case "X": return h === a;
-    case "2": return h < a;
-    case "1X": return h >= a;
-    case "X2": return h <= a;
-    case "12": return h !== a;
-    case "O1.5": return g > 1;
-    case "U1.5": return g < 2;
-    case "O2.5": return g > 2;
-    case "U2.5": return g < 3;
-    case "O3.5": return g > 3;
-    case "U3.5": return g < 4;
-    case "GG": return h > 0 && a > 0;
-    case "NG": return h === 0 || a === 0;
-    case "MG01": return g <= 1;
-    case "MG23": return g >= 2 && g <= 3;
-    case "MG4+": return g >= 4;
-    default: return null;
-  }
-}
+export const computeLeaguePredictions = (league) => computeLeaguePredictionsPure(league, store.get());
 
 async function updateLeague(info) {
   const db = store.get();
@@ -105,6 +25,7 @@ async function updateLeague(info) {
     league.model = calibrateLeague(league, prev?.model);
   }
   computeLeaguePredictions(league);
+  if (!prev) backfillLedger(league, db);
   db.leagues[info.id] = league;
   store.save();
 }
