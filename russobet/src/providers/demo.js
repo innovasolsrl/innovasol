@@ -1,0 +1,201 @@
+// Provider DEMO: genera campionati simulati (squadre e giocatori di fantasia) per
+// provare l'app senza chiavi API. I dati sono chiaramente marcati come simulati.
+
+function rng(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function poisson(lambda, r) {
+  const L = Math.exp(-lambda);
+  let k = 0;
+  let p = 1;
+  do {
+    k++;
+    p *= r();
+  } while (p > L);
+  return k - 1;
+}
+
+const LEAGUES = [
+  { code: "ITA1", name: "Demo Serie Alfa", country: "Italia", flag: "🇮🇹", teams: 20 },
+  { code: "ITA2", name: "Demo Serie Beta", country: "Italia", flag: "🇮🇹", teams: 20 },
+  { code: "ENG1", name: "Demo Premier", country: "Inghilterra", flag: "🏴", teams: 20 },
+  { code: "ESP1", name: "Demo Liga", country: "Spagna", flag: "🇪🇸", teams: 20 },
+  { code: "GER1", name: "Demo Bundesliga", country: "Germania", flag: "🇩🇪", teams: 18 },
+  { code: "FRA1", name: "Demo Ligue", country: "Francia", flag: "🇫🇷", teams: 18 },
+  { code: "BRA1", name: "Demo Brasileirão", country: "Brasile", flag: "🇧🇷", teams: 20 },
+];
+
+const PREFIX = ["Atletico", "Real", "Sporting", "Union", "Dinamo", "Olimpia", "Virtus", "Racing", "Inter", "Athletic", "Città di", "Fortitudo"];
+const CITY = ["Aurora", "Valmonte", "Portoverde", "Roccalta", "Lumina", "Castelnero", "Belfiore", "Marenova", "Pietralunga", "Solaris",
+  "Monteluce", "Riva d'Oro", "Altamura Nord", "Ventosa", "Torregrande", "Fontebella", "Lagoazzurro", "Campolungo", "Selvarossa", "Borgo Stella",
+  "Arcadia", "Nebbiolo", "Cervara", "Ostrava Nova", "Kingsbridge", "Westholm", "San Lorenzo Alto", "Vila Serena", "Rheinau", "Montclair"];
+const FIRST = ["Luca", "Marco", "Diego", "Jonas", "Theo", "Rafael", "Kai", "Enzo", "Mateo", "Noah", "Iker", "Leon", "Bruno", "Elia", "Hugo", "Davi"];
+const LAST = ["Ferraro", "Vidal", "Kowalski", "Moreau", "Santos", "Lindqvist", "Okafor", "Bianchi", "Duarte", "Novak", "Hartmann", "Rossi", "Garnier", "Costa", "Mendes", "Akande"];
+
+function seasonYear(now = new Date()) {
+  return now.getUTCMonth() >= 6 ? now.getUTCFullYear() : now.getUTCFullYear() - 1;
+}
+
+function buildLeague(def, idx) {
+  const r = rng(1000 + idx * 7919);
+  const year = seasonYear();
+  const usedNames = new Set();
+  const teams = [];
+  for (let i = 0; i < def.teams; i++) {
+    let name;
+    do {
+      name = `${PREFIX[Math.floor(r() * PREFIX.length)]} ${CITY[Math.floor(r() * CITY.length)]}`;
+    } while (usedNames.has(name));
+    usedNames.add(name);
+    const quality = r();
+    teams.push({
+      id: `demo-${def.code}-t${i}`,
+      name,
+      logo: null,
+      att: 0.7 + quality * 0.75 + (r() - 0.5) * 0.15,
+      def: 1.3 - quality * 0.6 + (r() - 0.5) * 0.15,
+      players: Array.from({ length: 4 }, (_, k) => ({
+        id: `demo-${def.code}-p${i}-${k}`,
+        name: `${FIRST[Math.floor(r() * FIRST.length)]} ${LAST[Math.floor(r() * LAST.length)]}`,
+        share: [0.32, 0.2, 0.12, 0.08][k],
+        position: ["Attacker", "Attacker", "Midfielder", "Midfielder"][k],
+      })),
+    });
+  }
+
+  // Calendario all'italiana (andata e ritorno) con metodo del cerchio.
+  const n = teams.length;
+  const order = teams.map((_, i) => i);
+  const rounds = [];
+  for (let rd = 0; rd < n - 1; rd++) {
+    const pairs = [];
+    for (let i = 0; i < n / 2; i++) {
+      const h = order[i];
+      const a = order[n - 1 - i];
+      pairs.push(rd % 2 === 0 ? [h, a] : [a, h]);
+    }
+    rounds.push(pairs);
+    order.splice(1, 0, order.pop());
+  }
+  const all = [...rounds, ...rounds.map((p) => p.map(([h, a]) => [a, h]))];
+
+  const start = new Date(Date.UTC(year, 7, 16 + ((6 - new Date(Date.UTC(year, 7, 16)).getUTCDay() + 7) % 7), 15));
+  const now = Date.now();
+  const matches = [];
+  const goalsBy = new Map();
+  all.forEach((pairs, rd) => {
+    pairs.forEach(([h, a], k) => {
+      const slot = [[0, 14], [0, 17], [0, 19.75], [1, 12.5], [1, 14], [1, 17], [1, 19.75]][k % 7];
+      const date = new Date(start.getTime() + (rd * 7 + slot[0]) * 864e5 + (slot[1] - 15) * 3600e3);
+      const home = teams[h];
+      const away = teams[a];
+      const m = {
+        id: `demo-${def.code}-m${rd}-${k}`,
+        leagueId: `demo-${def.code}`,
+        date: date.toISOString(),
+        status: "NS",
+        statusDetail: "Not Started",
+        round: `Giornata ${rd + 1}`,
+        venue: `Stadio ${home.name.split(" ").slice(-1)[0]}`,
+        home: { id: home.id, name: home.name, logo: null },
+        away: { id: away.id, name: away.name, logo: null },
+        goals: { home: null, away: null },
+      };
+      if (date.getTime() + 2 * 3600e3 < now) {
+        const gh = poisson(1.45 * home.att * away.def, r);
+        const ga = poisson(1.12 * away.att * home.def, r);
+        m.status = "FT";
+        m.statusDetail = "Match Finished";
+        m.goals = { home: gh, away: ga };
+        for (const [team, g] of [[home, gh], [away, ga]]) {
+          for (let j = 0; j < g; j++) {
+            const x = r();
+            let acc = 0;
+            const p = team.players.find((pl) => (acc += pl.share) > x);
+            if (p) goalsBy.set(p.id, (goalsBy.get(p.id) || 0) + 1);
+          }
+        }
+      }
+      matches.push(m);
+    });
+  });
+
+  const played = matches.filter((m) => m.status === "FT");
+  const table = new Map(teams.map((t) => [t.id, { team: { id: t.id, name: t.name, logo: null }, played: 0, win: 0, draw: 0, lose: 0, gf: 0, ga: 0, points: 0, formArr: [] }]));
+  for (const m of played.sort((a, b) => a.date.localeCompare(b.date))) {
+    const H = table.get(m.home.id);
+    const A = table.get(m.away.id);
+    H.played++; A.played++;
+    H.gf += m.goals.home; H.ga += m.goals.away;
+    A.gf += m.goals.away; A.ga += m.goals.home;
+    if (m.goals.home > m.goals.away) { H.win++; A.lose++; H.points += 3; H.formArr.push("W"); A.formArr.push("L"); }
+    else if (m.goals.home < m.goals.away) { A.win++; H.lose++; A.points += 3; H.formArr.push("L"); A.formArr.push("W"); }
+    else { H.draw++; A.draw++; H.points++; A.points++; H.formArr.push("D"); A.formArr.push("D"); }
+  }
+  const standings = [[...table.values()]
+    .sort((a, b) => b.points - a.points || (b.gf - b.ga) - (a.gf - a.ga) || b.gf - a.gf)
+    .map((row, i) => ({ rank: i + 1, ...row, gd: row.gf - row.ga, form: row.formArr.slice(-5).reverse().join(""), formArr: undefined }))];
+
+  const players = teams.flatMap((t) => t.players.map((p) => ({ ...p, team: { id: t.id, name: t.name, logo: null } })));
+  const scorers = players
+    .map((p) => ({
+      id: p.id, name: p.name, photo: null, team: p.team, position: p.position,
+      appearances: Math.max(1, Math.round(played.length / (n / 2)) - Math.floor(r() * 3)),
+      goals: goalsBy.get(p.id) || 0,
+      assists: Math.floor(r() * 5),
+    }))
+    .sort((a, b) => b.goals - a.goals)
+    .slice(0, 25);
+
+  const nextMatches = matches.filter((m) => m.status === "NS").slice(0, n / 2);
+  const injuries = [];
+  for (const p of scorers.slice(0, 12)) {
+    if (r() < 0.2) {
+      const m = nextMatches.find((x) => x.home.id === p.team.id || x.away.id === p.team.id);
+      injuries.push({ player: { id: p.id, name: p.name }, team: p.team, type: r() < 0.7 ? "Missing Fixture" : "Questionable", reason: r() < 0.6 ? "Infortunio muscolare" : "Squalifica", matchId: m?.id });
+    }
+  }
+
+  return {
+    info: {
+      id: `demo-${def.code}`,
+      sourceId: def.code,
+      name: def.name,
+      type: "League",
+      logo: null,
+      country: def.country,
+      flag: null,
+      flagEmoji: def.flag,
+      season: year,
+      coverage: { standings: true, injuries: true, players: true },
+    },
+    data: { standings, matches, scorers, assists: [...scorers].sort((a, b) => b.assists - a.assists).slice(0, 15), injuries },
+  };
+}
+
+export function createDemoProvider() {
+  let cache = null;
+  const build = () => (cache ||= LEAGUES.map(buildLeague));
+  return {
+    name: "demo",
+    label: "Demo (dati simulati)",
+    async listLeagues() {
+      cache = null; // rigenera con la data corrente
+      return build().map((l) => l.info);
+    },
+    async loadLeague(league) {
+      return build().find((l) => l.info.id === league.id).data;
+    },
+    async loadDay() {
+      return [];
+    },
+  };
+}

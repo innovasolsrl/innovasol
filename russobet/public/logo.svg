@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="RussoBet">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ff3b4e"/>
+      <stop offset="1" stop-color="#a50f24"/>
+    </linearGradient>
+  </defs>
+  <path d="M32 3 L57 12 V31 C57 46 46.5 56 32 61 C17.5 56 7 46 7 31 V12 Z" fill="url(#g)"/>
+  <path d="M32 7.5 L53 15 V31 C53 43.6 44.4 52.3 32 56.8 C19.6 52.3 11 43.6 11 31 V15 Z" fill="none" stroke="#f5b301" stroke-width="1.6" opacity=".9"/>
+  <text x="32" y="40" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-weight="800" font-size="22" fill="#fff" letter-spacing="-1">RB</text>
+  <path d="M20 46 H44" stroke="#f5b301" stroke-width="2" stroke-linecap="round"/>
+</svg>
