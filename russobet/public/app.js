@@ -745,11 +745,24 @@ function pdfFromCanvas(canvas) {
   return new Blob(chunks, { type: "application/pdf" });
 }
 
-function downloadBlob(blob, name) {
+// Nella demo online i file passano dalla funzione "downloads" della piattaforma (con conferma);
+// nella versione installata si usa il normale download del browser.
+let downloadsCap;
+async function downloadBlob(blob, name) {
+  if (window.claude?.use) {
+    downloadsCap ??= Promise.resolve(window.claude.use("downloads")).catch(() => null);
+    const d = await downloadsCap;
+    if (d) {
+      try { await d.save({ filename: name, data: blob }); return "saved"; }
+      catch (err) { return err?.code === "declined" ? "declined" : "unavailable"; }
+    }
+    return "unavailable";
+  }
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 4000);
+  return "saved";
 }
 
 async function openTicket(slipData) {
@@ -758,21 +771,25 @@ async function openTicket(slipData) {
   const pngBlob = await new Promise((r) => canvas.toBlob(r, "image/png"));
   const file = pngBlob && typeof File === "function" ? new File([pngBlob], `${name}.png`, { type: "image/png" }) : null;
   const canShare = Boolean(file && navigator.canShare?.({ files: [file] }));
-  const embedded = Boolean(statusData?.embedded);
   document.getElementById("ticket-modal")?.remove();
   document.body.insertAdjacentHTML("beforeend", `<div class="modal" id="ticket-modal" role="dialog" aria-modal="true" aria-label="Il tuo pronostico">
     <div class="modal-box"><div class="slip-head"><h2>Il tuo pronostico</h2><button class="x" id="tk-close" aria-label="Chiudi">×</button></div>
       <img class="ticket-img" src="${canvas.toDataURL("image/png")}" alt="Biglietto del pronostico RussoBet">
       <div class="row-btns tk-btns"><button class="btn" id="tk-png">Scarica immagine</button><button class="btn ghost" id="tk-pdf">Scarica PDF</button>${canShare ? `<button class="btn ghost" id="tk-share">Condividi</button>` : ""}</div>
-      <p class="muted small" id="tk-msg">${embedded ? "Nella demo online il browser blocca i download: tieni premuta l'immagine (o clic destro) e scegli «Salva immagine». Nella versione installata i pulsanti scaricano PNG e PDF." : "L'immagine è pronta per WhatsApp, Telegram e social. Il PDF è in formato A4 per stampa e archivio."}</p>
+      <p class="muted small" id="tk-msg">L'immagine è pronta per WhatsApp, Telegram e social. Il PDF è in formato A4 per stampa e archivio.</p>
     </div></div>`);
   const modal = document.getElementById("ticket-modal");
   const close = () => modal.remove();
   modal.addEventListener("click", (e) => { if (e.target === modal) close(); });
   document.getElementById("tk-close").onclick = close;
   document.addEventListener("keydown", function esc(e) { if (e.key === "Escape") { close(); document.removeEventListener("keydown", esc); } });
-  document.getElementById("tk-png").onclick = () => pngBlob && downloadBlob(pngBlob, `${name}.png`);
-  document.getElementById("tk-pdf").onclick = () => downloadBlob(pdfFromCanvas(canvas), `${name}.pdf`);
+  const msg = document.getElementById("tk-msg");
+  const after = (r) => {
+    if (r === "declined") msg.textContent = "Download annullato.";
+    else if (r === "unavailable") msg.textContent = "Il download non è disponibile in questa vista: tieni premuta l'immagine (o clic destro) e scegli «Salva immagine».";
+  };
+  document.getElementById("tk-png").onclick = async () => pngBlob && after(await downloadBlob(pngBlob, `${name}.png`));
+  document.getElementById("tk-pdf").onclick = async () => after(await downloadBlob(pdfFromCanvas(canvas), `${name}.pdf`));
   const share = document.getElementById("tk-share");
   if (share) share.onclick = () => navigator.share({ files: [file], title: "Il mio pronostico RussoBet" }).catch(() => {});
   document.getElementById("tk-close").focus();
