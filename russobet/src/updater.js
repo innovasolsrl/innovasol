@@ -5,11 +5,16 @@ import { config } from "./config.js";
 import { createProvider } from "./providers/index.js";
 import { calibrateLeague } from "./engine/calibrator.js";
 import { isFinished } from "./engine/model.js";
-import { computeLeaguePredictions as computeLeaguePredictionsPure, backfillLedger } from "./engine/ledger.js";
+import { computeLeaguePredictions as computeLeaguePredictionsPure, backfillLedger, recalibrateMarketBlend } from "./engine/ledger.js";
 export { evaluateMarket } from "./engine/ledger.js";
+
+import { refreshLeagueOdds } from "./odds/index.js";
+import { createOddsSource } from "./odds/source.js";
 
 let provider = null;
 export const getProvider = () => (provider ||= createProvider());
+let oddsSource;
+export const getOddsSource = () => (oddsSource === undefined ? (oddsSource = createOddsSource(getProvider())) : oddsSource);
 
 const log = (...a) => console.log(new Date().toISOString(), "[updater]", ...a);
 
@@ -20,6 +25,8 @@ async function updateLeague(info) {
   const data = await getProvider().loadLeague(info);
   const prev = db.leagues[info.id];
   const league = { ...prev, info, ...data, updatedAt: new Date().toISOString() };
+  const odds = getOddsSource();
+  if (odds?.name === "demo") await refreshLeagueOdds(league, odds);
   const finishedNow = data.matches.filter(isFinished).length;
   if (!prev?.model || prev.model.trainedOn !== finishedNow) {
     league.model = calibrateLeague(league, prev?.model);
@@ -30,8 +37,40 @@ async function updateLeague(info) {
   store.save();
 }
 
+/** Aggiorna le quote di tutti i campionati e ricalcola value bet e puntate suggerite. */
+export async function refreshOdds() {
+  const db = store.get();
+  const source = getOddsSource();
+  db.meta.oddsSettings = { edgeMin: config.valueEdgeMin, kellyFraction: config.kellyFraction };
+  if (!source) {
+    db.meta.odds = { enabled: false };
+    return;
+  }
+  let matched = 0, error = null;
+  const prevWeight = db.meta.marketBlend?.weight;
+  const blend = recalibrateMarketBlend(db);
+  if (blend.calibrated && (prevWeight == null || Math.abs(prevWeight - blend.weight) >= 0.05)) {
+    // Il peso è cambiato: si ricalcola la verifica retroattiva con il nuovo peso.
+    for (const league of Object.values(db.leagues)) backfillLedger(league, db, { redo: true });
+  }
+  log(`peso mercato ${blend.weight} (${blend.calibrated ? `calibrato su ${blend.samples} pronostici` : "predefinito"})`);
+  for (const league of Object.values(db.leagues)) {
+    try {
+      matched += await refreshLeagueOdds(league, source);
+      computeLeaguePredictions(league);
+    } catch (err) {
+      error = err.message;
+      log(`quote ${league.info.name}: ${err.message}`);
+    }
+  }
+  db.meta.odds = { enabled: true, source: source.label, updatedAt: new Date().toISOString(), matched, remaining: source.quota.remaining ?? null, error };
+  log(`quote aggiornate: ${matched} partite (${source.label}${source.quota.remaining != null ? `, richieste rimaste ${source.quota.remaining}` : ""})`);
+  store.save();
+}
+
 export async function refreshAll() {
   const db = store.get();
+  db.meta.oddsSettings = { edgeMin: config.valueEdgeMin, kellyFraction: config.kellyFraction };
   if (db.meta.updating) return { skipped: true };
   db.meta.updating = true;
   db.meta.lastError = null;
@@ -71,6 +110,7 @@ export async function refreshAll() {
     db.meta.progress = null;
     store.save();
   }
+  await refreshOdds();
   return { ok: true };
 }
 
@@ -117,7 +157,10 @@ export function startScheduler() {
     for (const l of Object.values(db.leagues)) computeLeaguePredictions(l);
     store.save();
     scheduleNext();
+    const oddsAge = db.meta.odds?.updatedAt ? Date.now() - Date.parse(db.meta.odds.updatedAt) : Infinity;
+    if (oddsAge > config.oddsRefreshMinutes * 60e3) refreshOdds();
   }
   setInterval(() => refreshAll().then(scheduleNext), full).unref();
   setInterval(refreshLive, config.liveRefreshMinutes * 60e3).unref();
+  setInterval(() => { if (!db.meta.updating) refreshOdds(); }, config.oddsRefreshMinutes * 60e3).unref();
 }

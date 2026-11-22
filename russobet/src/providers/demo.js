@@ -164,7 +164,45 @@ function buildLeague(def, idx) {
     }
   }
 
+  // Quote simulate di tre bookmaker fittizi: derivano dalle forze reali delle squadre
+  // (che il modello non conosce) con rumore e margine, come farebbe un bookmaker.
+  const byId = new Map(teams.map((t) => [t.id, t]));
+  // Ogni bookmaker ha una percezione leggermente distorta di alcune squadre (popolarità, ritardi).
+  const rb = rng(9000 + idx * 17);
+  const bias = new Map(teams.map((t) => [t.id, (rb() - 0.5) * 0.22]));
+  const BOOKS = [["bk-a", "Bookmaker Alfa", 0.055], ["bk-b", "Bookmaker Beta", 0.065], ["bk-c", "Exchange Gamma", 0.03]];
+  const oddsFor = (m, rr, drift) => {
+    const H = byId.get(m.home.id), A = byId.get(m.away.id);
+    const lh = 1.45 * H.att * A.def * (1 + bias.get(H.id) - bias.get(A.id) / 2 + (rr() - 0.5) * 0.08 + drift);
+    const la = 1.12 * A.att * H.def * (1 + bias.get(A.id) - bias.get(H.id) / 2 + (rr() - 0.5) * 0.08 - drift);
+    const pm = (k, l) => { let f = 1; for (let i = 2; i <= k; i++) f *= i; return Math.exp(-l) * l ** k / f; };
+    let ph = 0, pd = 0, pa = 0, o15 = 0, o25 = 0, o35 = 0, gg = 0;
+    for (let i = 0; i <= 10; i++) for (let j = 0; j <= 10; j++) {
+      const q = pm(i, lh) * pm(j, la);
+      if (i > j) ph += q; else if (i === j) pd += q; else pa += q;
+      if (i + j > 1) o15 += q; if (i + j > 2) o25 += q; if (i + j > 3) o35 += q; if (i && j) gg += q;
+    }
+    return BOOKS.map(([key, title, margin]) => {
+      const price = (pp) => Math.max(1.01, Math.round((1 / (pp * (1 + margin) * (1 + (rr() - 0.5) * 0.04))) * 100) / 100);
+      return {
+        key, title, lastUpdate: new Date().toISOString(),
+        markets: { "1": price(ph), X: price(pd), "2": price(pa), "O1.5": price(o15), "U1.5": price(1 - o15), "O2.5": price(o25), "U2.5": price(1 - o25),
+          "O3.5": price(o35), "U3.5": price(1 - o35), GG: price(gg), NG: price(1 - gg) },
+      };
+    });
+  };
+  const ro = rng(5000 + idx * 31);
+  const oddsWindowStart = now - 22 * 864e5;
+  const odds = matches
+    .filter((m) => Date.parse(m.date) > oddsWindowStart && Date.parse(m.date) < now + 15 * 864e5)
+    .map((m) => ({
+      matchId: m.id, eventId: m.id, commence: m.date, home: m.home.name, away: m.away.name,
+      opening: oddsFor(m, ro, (ro() - 0.5) * 0.1),
+      bookmakers: oddsFor(m, ro, 0),
+    }));
+
   return {
+    odds,
     info: {
       id: `demo-${def.code}`,
       sourceId: def.code,
@@ -196,6 +234,10 @@ export function createDemoProvider() {
     },
     async loadDay() {
       return [];
+    },
+    // Quote simulate (già abbinate alle partite tramite matchId).
+    async loadOdds(league) {
+      return build().find((l) => l.info.id === league.id).odds;
     },
   };
 }

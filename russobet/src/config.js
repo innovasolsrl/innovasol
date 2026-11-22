@@ -56,6 +56,14 @@ export const config = {
   anthropicModel: env.ANTHROPIC_MODEL || "claude-opus-5-5",
   aiEnabled: Boolean(env.ANTHROPIC_API_KEY || env.ANTHROPIC_AUTH_TOKEN) && env.AI_ENABLED !== "false",
   aiAutoTopMatches: num(env.AI_AUTO_TOP_MATCHES, 0), // analisi AI automatiche per ciclo
+  oddsApiKey: env.ODDS_API_KEY || "",
+  oddsRegions: env.ODDS_REGIONS || "eu",
+  oddsMarkets: env.ODDS_MARKETS || "h2h,totals",
+  oddsBookmakers: list(env.ODDS_BOOKMAKERS),
+  oddsRefreshMinutes: num(env.ODDS_REFRESH_MINUTES, 360),
+  valueEdgeMin: num(env.VALUE_EDGE_MIN, 0.04), // vantaggio minimo per segnalare un value bet (4%)
+  kellyFraction: num(env.KELLY_FRACTION, 0.25), // frazione di Kelly per la puntata suggerita
+  santoSessionBudgetCents: num(env.SANTO_SESSION_BUDGET_CENTS, 200), // tetto di spesa per conversazione con Santo ($2)
   adminToken: env.ADMIN_TOKEN || "",
   dataFile: env.DATA_FILE || path.join(ROOT, "data", "db.json"),
 };

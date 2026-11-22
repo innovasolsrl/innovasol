@@ -3,9 +3,12 @@ import express from "express";
 import path from "node:path";
 import { config, ROOT } from "./config.js";
 import * as store from "./store.js";
-import { refreshAll, startScheduler, getProvider } from "./updater.js";
+import { refreshAll, refreshOdds, startScheduler, getProvider } from "./updater.js";
 import { analyseMatch } from "./ai/analyst.js";
 import * as core from "./api-core.js";
+import { mountAccountRoutes } from "./accounts.js";
+import { mountSantoRoutes } from "./santo/routes.js";
+import { santoReady } from "./santo/agent.js";
 
 store.load();
 const app = express();
@@ -13,6 +16,9 @@ app.use(express.json());
 app.use(express.static(path.join(ROOT, "public"), { maxAge: "1h" }));
 
 const db = () => store.get();
+
+mountAccountRoutes(app, db);
+mountSantoRoutes(app, db);
 
 app.get("/api/status", (_req, res) => {
   const meta = db().meta;
@@ -29,6 +35,8 @@ app.get("/api/status", (_req, res) => {
     leagues: Object.keys(db().leagues).length,
     aiEnabled: config.aiEnabled,
     aiModel: config.aiEnabled ? config.anthropicModel : null,
+    odds: meta.odds || { enabled: false },
+    santo: santoReady(),
   });
 });
 
@@ -41,6 +49,8 @@ app.get("/api/leagues/:id", (req, res) => {
 });
 
 app.get("/api/predictions", (req, res) => res.json(core.listPredictions(db(), req.query)));
+
+app.get("/api/value-bets", (req, res) => res.json(core.listValueBets(db(), req.query)));
 
 app.get("/api/matches/:id", (req, res) => {
   const out = core.matchDetail(db(), req.params.id);
@@ -85,7 +95,7 @@ app.get("/api/performance", (_req, res) => res.json(core.performance(db())));
 
 app.post("/api/refresh", (req, res) => {
   if (config.adminToken && req.get("x-admin-token") !== config.adminToken) return res.status(401).json({ error: "Non autorizzato" });
-  refreshAll();
+  if (req.query.only === "odds") refreshOdds(); else refreshAll();
   res.json({ started: true });
 });
 

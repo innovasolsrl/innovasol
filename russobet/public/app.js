@@ -13,6 +13,17 @@ const api = async (url, opts) => {
   if (!res.ok) throw new Error(data.error || `Errore ${res.status}`);
   return data;
 };
+const send = (url, body, method = "POST") =>
+  api(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}) });
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* archiviazione non disponibile */ } },
+};
+const money = (v) => (v == null ? "–" : `${Number(v).toFixed(2).replace(".", ",")} €`);
+const signed = (v) => (v == null ? "–" : `${v > 0 ? "+" : ""}${Number(v).toFixed(1).replace(".", ",")}%`);
+// Le schede partita mostrate vengono ricordate per riempire la schedina senza nuove richieste.
+const cardCache = new Map();
+const remember = (m) => { cardCache.set(m.id, m); return m; };
 const fmtTime = (d) => new Date(d).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
 const fmtDay = (d) => new Date(d).toLocaleDateString("it-IT", { weekday: "long", day: "numeric", month: "long" });
 const fmtShort = (d) => new Date(d).toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit" });
@@ -52,23 +63,35 @@ const legend = () => `<div class="legend"><span><i style="background:var(--serie
 const confMeter = (c) => `<div class="conf" data-tip="Affidabilità del pronostico: ${c}/100"><span>Affidabilità</span><div class="meter"><i style="width:${c}%"></i></div><b class="tnum">${c}</b></div>`;
 const outcomeBadge = (ok) => (ok == null ? "" : ok ? `<span class="badge hit">✓ Vinto</span>` : `<span class="badge miss">✗ Perso</span>`);
 
+function oddButton(m, key, label, o, fallback) {
+  const val = o?.value;
+  const price = o?.odds ?? null;
+  const tip = o ? `Miglior quota ${odds(price)} (${o.bookmaker}) · vantaggio ${signed(o.edge)}` : `Quota equa RussoBet ${odds(fallback)}`;
+  return `<button class="ob ${val ? "val" : ""} ${inSlip(m.id, key) ? "on" : ""}" data-add="${esc(m.id)}|${key}" data-tip="${esc(tip)}" ${m.status !== "NS" ? "disabled" : ""}>
+    <span>${label}</span><b class="tnum">${price ? odds(price) : `<i>${odds(fallback)}</i>`}</b></button>`;
+}
+
 function matchRow(m, { showLeague = true } = {}) {
+  remember(m);
   const p = m.prediction;
   const live = m.status === "LIVE";
   const done = m.status === "FT";
   const score = (side) => (done || live) && m.goals[side] != null ? `<span class="score tnum">${m.goals[side]}</span>` : "";
-  return `<a class="match" href="#/match/${encodeURIComponent(m.id)}">
+  const o = m.odds;
+  const fair = (v) => (v ? 100 / v : null);
+  return `<div class="match" data-href="match/${encodeURIComponent(m.id)}" tabindex="0" role="link" aria-label="${esc(m.home.name)} - ${esc(m.away.name)}">
     <div class="when">${done ? `<b>${fmtShort(m.date)}</b>Finale` : live ? `<b>${m.elapsed ? m.elapsed + "'" : "LIVE"}</b><span class="badge live">● In corso</span>` : `<b>${fmtTime(m.date)}</b>${fmtShort(m.date)}`}</div>
     <div class="teams">
       ${showLeague && m.league ? `<span class="league-tag">${leagueIcon(m.league)}${esc(m.league.country)} · ${esc(m.league.name)}</span>` : ""}
       <div class="team">${crest(m.home)}<span class="name">${esc(m.home.name)}</span>${score("home")}</div>
       <div class="team">${crest(m.away)}<span class="name">${esc(m.away.name)}</span>${score("away")}</div>
     </div>
-    <div class="probs">${p ? probBar(p.probabilities) + confMeter(p.confidence) : `<span class="muted small">Pronostico non disponibile</span>`}</div>
-    <div class="pick">${p ? `<span class="tag">${esc(p.mainPick.key)}</span><span class="pct">${pct(p.mainPick.probability)} · quota equa ${odds(p.mainPick.fairOdds)}</span>` : ""}
-      ${m.ai ? `<span class="badge ai">★ AI: ${esc(m.ai.pick.market)}</span>` : ""}
+    <div class="probs">${p ? probBar(p.probabilities) + (done ? confMeter(p.confidence) : `<div class="obs">${oddButton(m, "1", "1", o?.["1"], fair(p.probabilities.home))}${oddButton(m, "X", "X", o?.X, fair(p.probabilities.draw))}${oddButton(m, "2", "2", o?.["2"], fair(p.probabilities.away))}</div>`) : `<span class="muted small">Pronostico non disponibile</span>`}</div>
+    <div class="pick">${p ? `<span class="tag">${esc(p.mainPick.key)}</span><span class="pct">${pct(p.mainPick.probability)} · affidabilità ${p.confidence}</span>` : ""}
+      ${o?.topValue && !done ? `<span class="badge val" data-tip="${esc(`${o.topValue.label} a ${odds(o.topValue.odds)} (${o.topValue.bookmaker})`)}">◆ Value ${esc(o.topValue.key)} ${signed(o.topValue.edge)}</span>` : ""}
+      ${m.ai ? `<span class="badge ai">★ Santo: ${esc(m.ai.pick.market)}</span>` : ""}
       ${m.outcome ? outcomeBadge(m.outcome.hitMain) : ""}</div>
-  </a>`;
+  </div>`;
 }
 
 function groupByDay(list) {
@@ -101,11 +124,109 @@ async function refreshStatus() {
   }
 }
 
+// ---------------------------------------------------------------- Account
+let me = null;
+async function refreshMe() {
+  try { me = await api("/api/me"); } catch { me = null; }
+  const box = document.getElementById("userbox");
+  if (box) box.innerHTML = me
+    ? `<a class="user-chip" href="#/profile" title="Il tuo profilo"><span class="avatar">${esc(me.name.slice(0, 1).toUpperCase())}</span><span class="uname">${esc(me.name)}</span></a>`
+    : `<a class="btn sm" href="#/login">Accedi</a>`;
+}
+
+// ---------------------------------------------------------------- Schedina
+// La schedina è un promemoria: RussoBet non accetta scommesse.
+let slip = store.get("rb-slip", []);
+const inSlip = (matchId, key) => slip.some((s) => s.matchId === matchId && s.key === key);
+function slipAdd(matchId, key) {
+  const m = cardCache.get(matchId);
+  if (!m) return;
+  if (inSlip(matchId, key)) slip = slip.filter((s) => !(s.matchId === matchId && s.key === key));
+  else {
+    slip = slip.filter((s) => s.matchId !== matchId);
+    const o = m.odds?.[key];
+    const probs = { "1": m.prediction?.probabilities.home, X: m.prediction?.probabilities.draw, "2": m.prediction?.probabilities.away };
+    const prob = m.detailRows?.[key]?.probability ?? o?.prob ?? probs[key];
+    slip.push({ matchId, key, label: m.detailRows?.[key]?.label || key, home: m.home.name, away: m.away.name, date: m.date,
+      odds: m.detailRows?.[key]?.best ?? o?.odds ?? null, probability: prob ?? null });
+  }
+  store.set("rb-slip", slip);
+  renderSlip();
+  document.querySelectorAll(`[data-add="${CSS.escape(matchId)}|${CSS.escape(key)}"]`).forEach((b) => b.classList.toggle("on", inSlip(matchId, key)));
+  document.querySelectorAll(`[data-add^="${CSS.escape(matchId)}|"]`).forEach((b) => b.classList.toggle("on", inSlip(matchId, b.dataset.add.split("|")[1])));
+}
+function slipStats(list, stake) {
+  let o = 1, p = 1, complete = true;
+  for (const s of list) { if (s.odds) o *= s.odds; else complete = false; p *= (s.probability ?? 0) / 100; }
+  return { odds: complete && list.length ? o : null, prob: list.length ? p : null, ev: complete && list.length ? p * o - 1 : null, ret: complete && list.length && stake ? stake * o : null };
+}
+function renderSlip() {
+  const fab = document.getElementById("slip-fab");
+  const panel = document.getElementById("slip");
+  if (!fab || !panel) return;
+  fab.querySelector("b").textContent = slip.length;
+  fab.hidden = !slip.length && panel.hidden;
+  const stake = Number(store.get("rb-stake", 5)) || 0;
+  const st = slipStats(slip, stake);
+  panel.querySelector(".slip-body").innerHTML = slip.length ? `
+    ${slip.map((s) => `<div class="slip-row"><div><b>${esc(s.label)}</b> <span class="muted small">${esc(s.home)} - ${esc(s.away)}</span>
+      <div class="small muted">${fmtShort(s.date)} ${fmtTime(s.date)} · prob. ${pct(s.probability)}</div></div>
+      <div class="tnum slip-odds">${odds(s.odds)}</div><button class="x" data-remove="${esc(s.matchId)}|${esc(s.key)}" aria-label="Rimuovi">×</button></div>`).join("")}
+    <div class="slip-sum">
+      <div class="kv"><span>Selezioni</span><b>${slip.length}${slip.length > 1 ? " (multipla)" : ""}</b>
+      <span>Quota totale</span><b class="tnum">${odds(st.odds)}</b>
+      <span>Probabilità RussoBet</span><b class="tnum">${pct(st.prob != null ? st.prob * 100 : null)}</b>
+      <span>Valore atteso</span><b class="tnum ${st.ev > 0 ? "pos" : st.ev < 0 ? "neg" : ""}">${signed(st.ev != null ? st.ev * 100 : null)}</b></div>
+      <label class="stake">Importo indicativo <input class="input" id="slip-stake" type="number" min="0" step="1" value="${stake}"> €</label>
+      <div class="kv"><span>Vincita potenziale</span><b class="tnum">${money(st.ret)}</b></div>
+      ${slip.length > 3 ? `<p class="warn small">Con ${slip.length} selezioni la probabilità complessiva scende al ${pct(st.prob * 100)}.</p>` : ""}
+      <div class="row-btns"><button class="btn" id="slip-save">Salva nel profilo</button><button class="btn ghost" id="slip-clear">Svuota</button></div>
+      <p class="muted small" id="slip-msg">RussoBet non accetta scommesse: la schedina è un promemoria con quote e probabilità.</p>
+    </div>` : `<p class="muted">Tocca una quota per aggiungere un pronostico alla schedina.</p>`;
+  const inp = panel.querySelector("#slip-stake");
+  if (inp) inp.onchange = () => { store.set("rb-stake", Number(inp.value) || 0); renderSlip(); };
+  const save = panel.querySelector("#slip-save");
+  if (save) save.onclick = async () => {
+    if (!me) { panel.hidden = true; navigate("login"); return; }
+    save.disabled = true;
+    try {
+      await send("/api/me/slips", { selections: slip.map((s) => ({ matchId: s.matchId, key: s.key })), stake: Number(store.get("rb-stake", 5)) || 0 });
+      slip = []; store.set("rb-slip", slip); renderSlip(); route();
+      panel.querySelector(".slip-body").insertAdjacentHTML("afterbegin", `<p class="ok">✓ Schedina salvata nel tuo profilo.</p>`);
+    } catch (err) {
+      save.disabled = false;
+      panel.querySelector("#slip-msg").textContent = err.message;
+    }
+  };
+  const clear = panel.querySelector("#slip-clear");
+  if (clear) clear.onclick = () => { slip = []; store.set("rb-slip", slip); renderSlip(); document.querySelectorAll(".ob.on, .add.on").forEach((b) => b.classList.remove("on")); };
+}
+function mountSlip() {
+  document.body.insertAdjacentHTML("beforeend", `
+    <button class="slip-fab" id="slip-fab" hidden>Schedina <b>0</b></button>
+    <aside class="slip" id="slip" hidden aria-label="Schedina"><div class="slip-head"><h2>Schedina</h2><button class="x" id="slip-close" aria-label="Chiudi">×</button></div><div class="slip-body"></div></aside>`);
+  document.getElementById("slip-fab").onclick = () => { const p = document.getElementById("slip"); p.hidden = !p.hidden; renderSlip(); };
+  document.getElementById("slip-close").onclick = () => { document.getElementById("slip").hidden = true; renderSlip(); };
+  renderSlip();
+}
+
+document.addEventListener("click", (e) => {
+  const add = e.target.closest("[data-add]");
+  if (add) { e.preventDefault(); e.stopPropagation(); const [id, key] = add.dataset.add.split("|"); slipAdd(id, key); return; }
+  const rm = e.target.closest("[data-remove]");
+  if (rm) { const [id, key] = rm.dataset.remove.split("|"); slipAdd(id, key); return; }
+  const card = e.target.closest("[data-href]");
+  if (card && !e.target.closest("a, button, input, select, textarea")) navigate(card.dataset.href);
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && e.target.matches?.("[data-href]")) navigate(e.target.dataset.href);
+});
+
 // ---------------------------------------------------------------- Pagine
 const state = { range: "3", league: "", q: "", minConf: 0 };
 
 async function pageHome() {
-  const [preds, leagues, perf] = await Promise.all([api("/api/predictions?days=7"), api("/api/leagues"), api("/api/performance")]);
+  const [preds, leagues, perf, values] = await Promise.all([api("/api/predictions?days=7"), api("/api/leagues"), api("/api/performance"), api("/api/value-bets?days=3")]);
   const models = perf.models.filter((m) => m.tested);
   const wAcc = models.length ? models.reduce((s, m) => s + m.accuracy1x2 * m.tested, 0) / models.reduce((s, m) => s + m.tested, 0) : null;
   const upcoming = preds.filter((m) => m.status === "NS");
@@ -141,8 +262,10 @@ async function pageHome() {
       <div class="card kpi"><div class="label">Precisione modello 1X2</div><div class="value tnum">${wAcc ? pct(wAcc) : "–"}</div><div class="hint">backtest su ${models.reduce((s, m) => s + m.tested, 0)} partite già giocate</div></div>
       <div class="card kpi"><div class="label">Pronostici vinti (storico)</div><div class="value tnum">${perf.main ? pct(perf.main.rate) : "–"}</div><div class="hint">${perf.main ? `${perf.main.hits} su ${perf.main.total} verificati` : "in raccolta: si aggiorna a fine partita"}</div></div>
     </div>
+    ${values.length ? `<div class="section-head"><h2>Value bet in evidenza</h2><a class="muted" href="#/value">Tutti i ${values.length} value bet →</a></div>
+      <div class="grid three" style="margin-bottom:24px">${values.slice(0, 3).map((v) => valueCard(v)).join("")}</div>` : ""}
     ${top.length ? `<h2>Le migliori occasioni</h2><div class="grid three">${top.map((m) => `
-      <a class="card" href="#/match/${encodeURIComponent(m.id)}">
+      <a class="card" href="#/match/${encodeURIComponent(remember(m).id)}">
         <span class="league-tag">${leagueIcon(m.league)}${esc(m.league.name)} · ${fmtShort(m.date)} ${fmtTime(m.date)}</span>
         <div class="team" style="margin:6px 0 4px">${crest(m.home)}<span class="name">${esc(m.home.name)}</span></div>
         <div class="team" style="margin-bottom:10px">${crest(m.away)}<span class="name">${esc(m.away.name)}</span></div>
@@ -281,20 +404,20 @@ function heatmap(grid, home, away) {
 function aiSection(m) {
   const a = m.aiAnalysis;
   if (!statusData?.aiEnabled && !a) {
-    if (statusData?.aiNote) return `<div class="card ai-box"><h2>★ Analista AI</h2><p class="muted">${esc(statusData.aiNote)}</p></div>`;
-    return `<div class="card ai-box"><h2>★ Analista AI</h2><p class="muted">L'analista AI non è attivo. Imposta <code>ANTHROPIC_API_KEY</code> nel file <code>.env</code> per ottenere una ricerca approfondita su squadre e calciatori (infortuni, formazioni, motivazioni) e un pronostico ragionato.</p></div>`;
+    if (statusData?.aiNote) return `<div class="card ai-box"><h2>★ Analisi di Santo</h2><p class="muted">${esc(statusData.aiNote)}</p></div>`;
+    return `<div class="card ai-box"><h2>★ Analisi di Santo</h2><p class="muted">Santo, l'analista AI di RussoBet, non è attivo su questo server. Imposta <code>ANTHROPIC_API_KEY</code> nel file <code>.env</code> per ottenere una ricerca approfondita su squadre e calciatori (infortuni, formazioni, motivazioni) e un pronostico ragionato.</p></div>`;
   }
   if (!a) {
-    return `<div class="card ai-box" id="aibox"><h2>★ Analista AI</h2>
+    return `<div class="card ai-box" id="aibox"><h2>★ Analisi di Santo</h2>
       <p class="sub">L'AI esegue una ricerca web aggiornata su squadre e calciatori, la incrocia con il modello statistico e produce un pronostico motivato.</p>
-      <button class="btn" id="ai-run" style="margin-top:12px">Genera analisi AI</button><div id="ai-steps" class="steps" style="margin-top:12px"></div></div>`;
+      <button class="btn" id="ai-run" style="margin-top:12px">Chiedi l'analisi a Santo</button><div id="ai-steps" class="steps" style="margin-top:12px"></div></div>`;
   }
   return `<div class="card ai-box"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center">
-      <h2 style="margin:0">★ Analisi AI</h2><span class="muted small">${esc(a.model)} · ${new Date(a.createdAt).toLocaleString("it-IT")}</span></div>
+      <h2 style="margin:0">★ Analisi di Santo</h2><span class="muted small">${esc(a.model)} · ${new Date(a.createdAt).toLocaleString("it-IT")}</span></div>
     <div class="grid two" style="margin-top:14px">
-      <div><h3>Probabilità corrette dall'AI</h3>${probBar(a.probabilities, { large: true })}
+      <div><h3>Probabilità corrette da Santo</h3>${probBar(a.probabilities, { large: true })}
         <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap;align-items:center">
-          <span>Pronostico AI:</span><span class="pick"><span class="tag">${esc(a.pick.market)}</span></span><b>${esc(a.pick.label)}</b><span class="muted">${pct(a.pick.probability)}</span>
+          <span>Pronostico di Santo:</span><span class="pick"><span class="tag">${esc(a.pick.market)}</span></span><b>${esc(a.pick.label)}</b><span class="muted">${pct(a.pick.probability)}</span>
           <span class="badge">${a.risk === "basso" ? "▼" : a.risk === "alto" ? "▲" : "■"} Rischio ${esc(a.risk)}</span></div>
         ${a.alternativePicks?.length ? `<p class="muted small" style="margin-top:10px">Alternative: ${a.alternativePicks.map((p) => `<b>${esc(p.market)}</b> ${pct(p.probability)}`).join(" · ")}</p>` : ""}
         <p style="margin-top:12px">${esc(a.summary)}</p></div>
@@ -339,6 +462,35 @@ function recentList(list, teamId) {
   }).join("")}</tbody></table></div>`;
 }
 
+function oddsSection(m, fp) {
+  const o = fp.odds;
+  // Righe dei mercati: servono alla schedina per mostrare quota e probabilità corrette.
+  m.detailRows = Object.fromEntries((o?.rows || []).map((r) => [r.key, r]));
+  for (const mk of fp.markets) if (!m.detailRows[mk.key]) m.detailRows[mk.key] = { label: mk.label, probability: mk.probability, best: null };
+  remember(m);
+  if (!o) {
+    return `<div class="card section"><h2>Quote</h2><p class="muted">Quote dei bookmaker non disponibili per questa partita${statusData?.odds?.enabled ? "" : " (imposta ODDS_API_KEY per attivarle)"}. Puoi comunque aggiungere i pronostici alla schedina con la quota equa RussoBet.</p>
+      <div class="markets">${fp.markets.slice(0, 6).map((x) => `<button class="add ${inSlip(m.id, x.key) ? "on" : ""}" data-add="${esc(m.id)}|${esc(x.key)}">${esc(x.label)} <b>${pct(x.probability)}</b></button>`).join("")}</div></div>`;
+  }
+  const userStake = (r) => (me && r.value ? money((me.settings.bankroll * r.stakePct) / 100) : r.value ? `${String(r.stakePct).replace(".", ",")}% bankroll` : "–");
+  return `<div class="card section"><div class="card-head"><h2>Quote e valore</h2>
+      <span class="muted small">${o.bookmakers.length} bookmaker · margine ${o.margins.map((g) => `${g.markets.join("/")} ${String(g.margin).replace(".", ",")}%`).join(" · ")}</span></div>
+    ${o.topValue ? `<div class="value-hero"><span class="badge val">◆ Value bet</span> <b>${esc(o.topValue.label)}</b> a <b class="tnum">${odds(o.topValue.best)}</b> (${esc(o.topValue.bestBookmaker)}) · probabilità RussoBet ${pct(o.topValue.probability)} contro ${pct(o.topValue.impliedProbability)} implicita nella quota · vantaggio <b>${signed(o.topValue.edge)}</b> · puntata suggerita ${userStake(o.topValue)}</div>` : `<p class="muted">Nessun value bet: le quote attuali sono in linea con le probabilità stimate.</p>`}
+    <div class="table-wrap"><table class="odds-table">
+      <thead><tr><th>Mercato</th><th class="num">Miglior quota</th><th>Bookmaker</th><th class="num">Media</th><th class="num">Movimento</th><th class="num">Prob. RussoBet</th><th class="num">Prob. mercato</th><th class="num">Vantaggio</th><th class="num">Puntata</th><th></th></tr></thead>
+      <tbody>${o.rows.map((r) => `<tr class="${r.value ? "is-value" : ""}">
+        <td><b>${esc(r.label)}</b>${r.value ? ` <span class="badge val">◆</span>` : ""}${r.anomaly ? ` <span class="badge" title="Vantaggio troppo alto per essere credibile: verifica la quota">verifica</span>` : ""}</td>
+        <td class="num"><b>${odds(r.best)}</b></td><td class="muted small">${esc(r.bestBookmaker)}</td><td class="num">${odds(r.avg)}</td>
+        <td class="num ${r.movement > 0 ? "up" : r.movement < 0 ? "down" : ""}" title="Quota media rispetto all'apertura (${odds(r.opening)})">${r.movement == null ? "–" : `${r.movement > 0 ? "▲" : r.movement < 0 ? "▼" : "="} ${signed(r.movement)}`}</td>
+        <td class="num">${pct(r.probability)}</td><td class="num muted">${pct(r.marketProbability)}</td>
+        <td class="num ${r.edge > 0 ? "pos" : "neg"}">${signed(r.edge)}</td><td class="num">${userStake(r)}</td>
+        <td><button class="add sm ${inSlip(m.id, r.key) ? "on" : ""}" data-add="${esc(m.id)}|${esc(r.key)}" aria-label="Aggiungi ${esc(r.label)} alla schedina">+</button></td></tr>`).join("")}</tbody></table></div>
+    <p class="muted small">Probabilità RussoBet = ${Math.round((1 - o.marketWeight) * 100)}% modello statistico + ${Math.round(o.marketWeight * 100)}% mercato senza margine (peso calibrato automaticamente sui pronostici verificati). Vantaggio = probabilità × quota − 1. Puntata = Kelly frazionato, massimo 5% del bankroll.</p>
+    <details><summary class="muted">Quote di tutti i bookmaker</summary><div class="table-wrap"><table><thead><tr><th>Bookmaker</th>${o.rows.map((r) => `<th class="num">${esc(r.key)}</th>`).join("")}</tr></thead>
+      <tbody>${o.bookmakers.map((b) => `<tr><td>${esc(b.title)}</td>${o.rows.map((r) => `<td class="num ${b.markets[r.key] === r.best ? "best" : ""}">${odds(b.markets[r.key])}</td>`).join("")}</tr>`).join("")}</tbody></table></div></details>
+  </div>`;
+}
+
 async function pageMatch(id) {
   const m = await api(`/api/matches/${encodeURIComponent(id)}`);
   const fp = m.fullPrediction;
@@ -366,7 +518,7 @@ async function pageMatch(id) {
         ${fp ? `<h3 style="margin-top:18px">Confronto modelli</h3><div class="model-rows">
           <div class="model-row"><span>Poisson D-C</span>${probBar(fp.models.poisson)}</div>
           <div class="model-row"><span>Rating Elo</span>${probBar(fp.models.elo)}</div>
-          ${m.aiAnalysis ? `<div class="model-row"><span style="color:var(--gold)">★ AI</span>${probBar(m.aiAnalysis.probabilities)}</div>` : ""}
+          ${m.aiAnalysis ? `<div class="model-row"><span style="color:var(--gold)">★ Santo</span>${probBar(m.aiAnalysis.probabilities)}</div>` : ""}
         </div>` : ""}
         ${confMeter(p.confidence)}
       </div>
@@ -385,6 +537,7 @@ async function pageMatch(id) {
           ${[...fp.factors.absences.home.map((x) => [m.home.name, x]), ...fp.factors.absences.away.map((x) => [m.away.name, x])].map(([t, x]) => `<div class="factor"><b>${esc(x.name)} <span class="muted small">${esc(t)}</span></b><span class="muted">${esc(x.reason || x.type)} · ${x.goals} gol, ${x.assists} assist (${Math.round(x.share * 100)}% della produzione offensiva)</span></div>`).join("")}` : ""}
       </div>
     </div>` : `<div class="empty section">Pronostico non disponibile per questa partita.</div>`}
+    ${fp ? oddsSection(m, fp) : ""}
     <div class="section">${aiSection(m)}</div>
     ${fp ? `
     <div class="section card"><h2>Tutti i mercati</h2>
@@ -411,6 +564,11 @@ async function pageMatch(id) {
   document.getElementById("ai-rerun")?.addEventListener("click", () => runAi(m.id, true));
 }
 
+function moneyTile(label, r) {
+  return `<div class="card kpi"><div class="label">${label}</div><div class="value tnum ${r ? (r.roi >= 0 ? "pos" : "neg") : ""}">${r ? signed(r.roi) : "–"}</div>
+    <div class="hint">${r ? `${r.bets} puntate · ${r.wins} vinte · quota media ${odds(r.avgOdds)} · ${r.profit >= 0 ? "+" : ""}${String(r.profit).replace(".", ",")} unità` : "servono partite concluse con quote registrate"}</div></div>`;
+}
+
 async function pagePerformance() {
   const p = await api("/api/performance");
   const tile = (label, r, hint) => `<div class="card kpi"><div class="label">${label}</div><div class="value tnum">${r ? pct(r.rate) : "–"}</div><div class="hint">${r ? `${r.hits} vinti su ${r.total}` : hint || "in raccolta"}</div></div>`;
@@ -418,8 +576,13 @@ async function pagePerformance() {
     <div class="page-head"><div><h1>Performance</h1><p class="sub">Ogni pronostico viene congelato prima del calcio d'inizio e verificato automaticamente a fine partita.</p></div></div>
     <div class="grid kpis">
       ${tile("Pronostico principale", p.main)}${tile("Consiglio di valore", p.best)}${tile("Esito 1X2", p.oneXTwo)}
-      ${tile("Under/Over 2.5", p.over25)}${tile("Goal/NoGoal", p.btts)}${tile("★ Pronostici AI", p.ai, "nessuna analisi AI verificata")}
+      ${tile("Under/Over 2.5", p.over25)}${tile("Goal/NoGoal", p.btts)}${tile("★ Pronostici di Santo", p.ai, "nessuna analisi di Santo verificata")}
     </div>
+    <h2>Rendimento con le quote</h2>
+    <div class="grid kpis">
+      ${moneyTile("ROI value bet", p.valueBets)}${moneyTile("ROI pronostico principale", p.mainPickMoney)}
+    </div>
+    <p class="muted small" style="margin-top:-12px;margin-bottom:24px">Simulazione con puntata fissa di 1 unità alla miglior quota disponibile prima della partita. I risultati passati non garantiscono quelli futuri.</p>
     <div class="grid two">
       <div class="card"><h2>Per fascia di affidabilità</h2><div class="table-wrap"><table><thead><tr><th>Affidabilità</th><th class="num">Verificati</th><th class="num">Vinti</th></tr></thead>
         <tbody>${p.byConfidence.map((b) => `<tr><td>${b.range}</td><td class="num">${b.total ?? 0}</td><td class="num">${b.rate != null ? pct(b.rate) : "–"}</td></tr>`).join("")}</tbody></table></div>
@@ -432,6 +595,231 @@ async function pagePerformance() {
         ${p.recent.map((r) => `<tr><td class="muted">${fmtShort(r.date)}</td><td><a href="#/match/${encodeURIComponent(r.matchId)}">${esc(r.home)} - ${esc(r.away)}</a></td><td class="num"><b>${esc(r.score)}</b></td><td>${esc(r.mainPick.label)}</td><td class="num">${pct(r.mainPick.probability)}</td><td>${outcomeBadge(r.hitMain)}${r.backfilled ? ` <span class="badge" title="Pronostico ricalcolato con i soli dati precedenti alla partita">retroattivo</span>` : ""}</td></tr>`).join("")}
       </tbody></table></div>` : `<div class="empty">I primi pronostici verranno verificati al termine delle prossime partite.</div>`}
     </div>`;
+}
+
+// ---------------------------------------------------------------- Value bet
+function valueCard(v) {
+  const m = remember(v.match), b = v.bet;
+  return `<div class="card value-card" data-href="match/${encodeURIComponent(m.id)}" tabindex="0" role="link">
+    <span class="league-tag">${leagueIcon(m.league)}${esc(m.league.name)} · ${fmtShort(m.date)} ${fmtTime(m.date)}</span>
+    <div class="vc-teams">${esc(m.home.name)} <span class="muted">-</span> ${esc(m.away.name)}</div>
+    <div class="vc-main"><span class="badge val">◆ ${esc(b.label)}</span><span class="vc-odds tnum">${odds(b.best)}</span></div>
+    <div class="kv small"><span>Prob. RussoBet / implicita</span><b class="tnum">${pct(b.probability)} / ${pct(b.impliedProbability)}</b>
+      <span>Vantaggio</span><b class="tnum pos">${signed(b.edge)}</b>
+      <span>Puntata suggerita</span><b class="tnum">${me ? money((me.settings.bankroll * b.stakePct) / 100) : `${String(b.stakePct).replace(".", ",")}% bankroll`}</b>
+      <span>Bookmaker</span><b>${esc(b.bestBookmaker)}</b></div>
+    <button class="btn ghost sm add-wide ${inSlip(m.id, b.key) ? "on" : ""}" data-add="${esc(m.id)}|${esc(b.key)}">+ Schedina</button>
+  </div>`;
+}
+
+const valueState = { minEdge: 0 };
+async function pageValue() {
+  const list = await api("/api/value-bets?days=7");
+  for (const v of list) {
+    v.match.detailRows = { ...(v.match.detailRows || {}), [v.bet.key]: v.bet };
+  }
+  const render = () => {
+    const shown = list.filter((v) => v.bet.edge >= valueState.minEdge);
+    document.getElementById("vlist").innerHTML = shown.length
+      ? `<div class="grid three">${shown.map(valueCard).join("")}</div>`
+      : `<div class="empty">Nessun value bet con questo vantaggio minimo.</div>`;
+    document.querySelectorAll("[data-edge]").forEach((b) => b.classList.toggle("on", Number(b.dataset.edge) === valueState.minEdge));
+  };
+  $app.innerHTML = `
+    <div class="page-head"><div><h1>Value bet</h1><p class="sub">Selezioni in cui la probabilità stimata da RussoBet è più alta di quella implicita nella miglior quota disponibile. Ordinate per vantaggio.</p></div></div>
+    ${statusData?.odds?.enabled === false ? `<div class="empty">Le quote non sono attive su questo server: imposta <code>ODDS_API_KEY</code> per ricevere le quote dei bookmaker.</div>` : `
+    <div class="filters"><span class="muted small">Vantaggio minimo</span><div class="chips">${[[0, "Tutti"], [8, "≥ 8%"], [15, "≥ 15%"]].map(([k, l]) => `<button data-edge="${k}">${l}</button>`).join("")}</div>
+      <span class="muted small">${list.length} value bet nei prossimi 7 giorni</span></div>
+    <div id="vlist"></div>
+    <p class="muted small section">Il vantaggio è una stima: anche un value bet perde spesso. Conta il rendimento su molte selezioni, non la singola partita. Le puntate suggerite usano il Kelly frazionato del tuo profilo di rischio.</p>`}`;
+  document.querySelectorAll("[data-edge]").forEach((b) => (b.onclick = () => { valueState.minEdge = Number(b.dataset.edge); render(); }));
+  if (document.getElementById("vlist")) render();
+}
+
+// ---------------------------------------------------------------- Accesso e profilo
+async function pageAuth(mode) {
+  if (me) return navigate("profile");
+  const reg = mode === "register";
+  $app.innerHTML = `<div class="auth-wrap"><div class="card auth">
+    <div class="tabs" style="margin-top:0"><button data-mode="login" class="${reg ? "" : "on"}">Accedi</button><button data-mode="register" class="${reg ? "on" : ""}">Crea account</button></div>
+    <h1>${reg ? "Crea il tuo account" : "Bentornato"}</h1>
+    <p class="sub">${reg ? "Salva le schedine, imposta bankroll e profilo di rischio, e parla con Santo, l'esperto AI di RussoBet." : "Accedi per le tue schedine e per parlare con Santo."}</p>
+    <form id="auth-form" class="fform" novalidate>
+      ${reg ? `<label>Nome<input class="input" id="f-name" autocomplete="name" required></label>` : ""}
+      <label>Email<input class="input" id="f-email" type="email" autocomplete="email" required></label>
+      <label>Password<input class="input" id="f-pass" type="password" autocomplete="${reg ? "new-password" : "current-password"}" minlength="8" required>${reg ? `<span class="muted small">Almeno 8 caratteri.</span>` : ""}</label>
+      ${reg ? `<label class="check"><input type="checkbox" id="f-adult"> Dichiaro di avere almeno 18 anni e di aver letto l'avviso sul gioco responsabile.</label>` : ""}
+      <button class="btn" type="submit">${reg ? "Crea account" : "Accedi"}</button>
+      <p class="form-msg" id="auth-msg" role="alert"></p>
+    </form>
+    ${statusData?.embedded ? `<p class="muted small">Nella demo online l'account resta salvato solo in questo browser.</p>` : ""}
+  </div></div>`;
+  document.querySelectorAll("[data-mode]").forEach((b) => (b.onclick = () => navigate(b.dataset.mode === "register" ? "register" : "login")));
+  document.getElementById("auth-form").onsubmit = async (e) => {
+    e.preventDefault();
+    const msg = document.getElementById("auth-msg");
+    const btn = e.target.querySelector("button[type=submit]");
+    btn.disabled = true;
+    try {
+      const body = { email: document.getElementById("f-email").value, password: document.getElementById("f-pass").value };
+      if (reg) Object.assign(body, { name: document.getElementById("f-name").value, adult: document.getElementById("f-adult").checked });
+      await send(reg ? "/api/auth/register" : "/api/auth/login", body);
+      await refreshMe();
+      navigate(reg ? "santo" : "profile");
+    } catch (err) {
+      msg.textContent = err.message;
+      btn.disabled = false;
+    }
+  };
+}
+
+function slipCard(s) {
+  const cls = { vinta: "hit", persa: "miss", "in attesa": "", annullata: "" }[s.status];
+  return `<div class="card flat slip-card"><div class="card-head"><b>${s.selections.length > 1 ? `Multipla ×${s.selections.length}` : "Singola"}</b>
+      <span class="badge ${cls}">${s.status === "vinta" ? "✓ " : s.status === "persa" ? "✗ " : "◷ "}${esc(s.status)}</span></div>
+    ${s.selections.map((x) => `<div class="slip-line"><span>${esc(x.home)} - ${esc(x.away)} <span class="muted small">${fmtShort(x.date)}</span></span>
+      <span><b>${esc(x.label)}</b> ${x.score ? `<span class="muted small">(${esc(x.score)})</span>` : ""}</span><span class="tnum">${odds(x.odds)}</span>
+      <span class="badge ${x.status === "vinta" ? "hit" : x.status === "persa" ? "miss" : ""}">${esc(x.status)}</span></div>`).join("")}
+    <div class="kv small" style="margin-top:8px"><span>Quota totale · probabilità</span><b class="tnum">${odds(s.combinedOdds)} · ${pct(s.probability)}</b>
+      <span>Importo · vincita potenziale</span><b class="tnum">${money(s.stake)} · ${money(s.potentialReturn)}</b>
+      <span>Valore atteso</span><b class="tnum ${s.expectedValue > 0 ? "pos" : "neg"}">${signed(s.expectedValue)}</b></div>
+    <div class="row-btns"><span class="muted small">${s.note ? esc(s.note) + " · " : ""}creata ${s.createdAt ? new Date(s.createdAt).toLocaleString("it-IT") : ""}</span><button class="link-btn" data-del-slip="${esc(s.id)}">Elimina</button></div>
+  </div>`;
+}
+
+async function pageProfile() {
+  if (!me) return navigate("login");
+  const slips = await api("/api/me/slips");
+  const st = me.settings;
+  const done = slips.filter((s) => s.status !== "in attesa" && s.stake && s.combinedOdds);
+  const staked = done.reduce((a, s) => a + s.stake, 0);
+  const won = done.filter((s) => s.status === "vinta").reduce((a, s) => a + s.stake * s.combinedOdds, 0);
+  $app.innerHTML = `
+    <div class="page-head"><div><h1>Ciao, ${esc(me.name)}</h1><p class="sub">${esc(me.email)} · cliente dal ${new Date(me.createdAt).toLocaleDateString("it-IT")}</p></div>
+      <div class="row-btns"><a class="btn" href="#/santo">★ Parla con Santo</a><button class="btn ghost" id="logout">Esci</button></div></div>
+    <div class="grid kpis">
+      <div class="card kpi"><div class="label">Bankroll</div><div class="value tnum">${money(st.bankroll)}</div><div class="hint">usato per le puntate suggerite</div></div>
+      <div class="card kpi"><div class="label">Schedine</div><div class="value tnum">${slips.length}</div><div class="hint">${slips.filter((s) => s.status === "in attesa").length} in attesa</div></div>
+      <div class="card kpi"><div class="label">Bilancio schedine chiuse</div><div class="value tnum ${won - staked >= 0 ? "pos" : "neg"}">${done.length ? money(won - staked) : "–"}</div><div class="hint">${done.length} chiuse · importi indicativi</div></div>
+    </div>
+    <div class="grid two">
+      <div class="card"><h2>Impostazioni</h2>
+        <form id="settings" class="fform">
+          <label>Bankroll (€)<input class="input" id="s-bank" type="number" min="0" step="1" value="${st.bankroll}"></label>
+          <label>Profilo di rischio<select class="input" id="s-risk">
+            ${[["prudente", "Prudente · Kelly 15%"], ["bilanciato", "Bilanciato · Kelly 25%"], ["aggressivo", "Aggressivo · Kelly 40%"]].map(([k, l]) => `<option value="${k}" ${st.riskProfile === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+          <label>Limite settimanale (€, facoltativo)<input class="input" id="s-limit" type="number" min="0" step="1" value="${st.weeklyLimit ?? ""}" placeholder="Nessun limite"></label>
+          <button class="btn" type="submit">Salva impostazioni</button><p class="form-msg" id="s-msg"></p>
+        </form>
+        <p class="muted small">Santo usa bankroll, profilo e limite per suggerire importi prudenti e per ricordarti il limite che hai scelto.</p>
+      </div>
+      <div class="card"><h2>Le tue schedine</h2>${slips.length ? slips.map(slipCard).join("") : `<p class="muted">Nessuna schedina salvata. Tocca una quota per iniziare.</p>`}</div>
+    </div>`;
+  document.getElementById("logout").onclick = async () => { await send("/api/auth/logout", {}); await refreshMe(); navigate(""); };
+  document.getElementById("settings").onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      me = await send("/api/me/settings", { bankroll: document.getElementById("s-bank").value, riskProfile: document.getElementById("s-risk").value, weeklyLimit: document.getElementById("s-limit").value || null }, "PUT");
+      document.getElementById("s-msg").textContent = "✓ Impostazioni salvate.";
+    } catch (err) { document.getElementById("s-msg").textContent = err.message; }
+  };
+  document.querySelectorAll("[data-del-slip]").forEach((b) => (b.onclick = async () => {
+    await api(`/api/me/slips/${encodeURIComponent(b.dataset.delSlip)}`, { method: "DELETE" });
+    route();
+  }));
+}
+
+// ---------------------------------------------------------------- Santo
+function mdLite(t) {
+  const lines = esc(t).split(/\n/);
+  let html = "", inList = false;
+  for (const raw of lines) {
+    const l = raw.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/(^|\s)_(.+?)_(?=\s|$)/g, "$1<i>$2</i>");
+    const li = l.match(/^\s*(?:[-*•]|\d+[.)])\s+(.*)/);
+    if (li) { if (!inList) { html += "<ul>"; inList = true; } html += `<li>${li[1]}</li>`; continue; }
+    if (inList) { html += "</ul>"; inList = false; }
+    const h = l.match(/^#{1,4}\s+(.*)/);
+    html += h ? `<h4>${h[1]}</h4>` : l.trim() ? `<p>${l}</p>` : "";
+  }
+  return html + (inList ? "</ul>" : "");
+}
+
+const SANTO_SUGGESTIONS = [
+  "Quali sono i value bet migliori di oggi?",
+  "Analizzami la partita più interessante del weekend",
+  "Costruiscimi una doppia prudente con quote sotto 1,80",
+  "Come stanno andando i pronostici di RussoBet?",
+];
+let santoConv = null;
+
+async function pageSanto() {
+  if (!me) {
+    $app.innerHTML = `<div class="santo-intro card">${santoAvatar("lg")}<div><h1>Santo</h1><p class="sub">L'esperto AI di RussoBet ti aiuta a leggere le partite: probabilità, quote, value bet, notizie su squadre e calciatori, e schedine ragionate.</p>
+      <div class="row-btns"><a class="btn" href="#/register">Crea un account gratuito</a><a class="btn ghost" href="#/login">Accedi</a></div></div></div>`;
+    return;
+  }
+  const data = await api("/api/santo");
+  santoConv = data.current && !data.current.closed ? data.current : null;
+  $app.innerHTML = `
+    <div class="santo">
+      <aside class="santo-side card flat">
+        <div class="santo-id">${santoAvatar()}<div><b>Santo</b><div class="muted small">Esperto pronostici RussoBet</div></div></div>
+        <button class="btn sm" id="santo-new">+ Nuova conversazione</button>
+        <div class="conv-list">${data.conversations.map((c) => `<button class="conv ${santoConv?.id === c.id ? "on" : ""}" data-conv="${esc(c.id)}"><span>${esc(c.title)}</span><span class="muted small">${ago(c.updatedAt)}</span></button>`).join("") || `<p class="muted small">Nessuna conversazione.</p>`}</div>
+      </aside>
+      <section class="santo-chat card flat">
+        ${data.ready ? "" : `<div class="banner-inline">${esc(statusData?.santoNote || "Santo non è ancora attivo su questo server: serve la chiave Anthropic (ANTHROPIC_API_KEY) e il comando npm run santo:setup.")}</div>`}
+        <div class="msgs" id="msgs"></div>
+        <form id="santo-form" class="santo-form"><textarea class="input" id="santo-input" rows="2" placeholder="Chiedi a Santo un pronostico, un value bet o una schedina…" maxlength="2000"></textarea><button class="btn" type="submit">Invia</button></form>
+        <p class="muted small">Santo può sbagliare: verifica sempre quote e notizie. Nessun pronostico è sicuro. Gioca responsabilmente.</p>
+      </section>
+    </div>`;
+  renderMsgs();
+  document.getElementById("santo-new").onclick = () => { santoConv = null; document.querySelectorAll(".conv").forEach((b) => b.classList.remove("on")); renderMsgs(); };
+  document.querySelectorAll("[data-conv]").forEach((b) => (b.onclick = async () => {
+    santoConv = await api(`/api/santo/${encodeURIComponent(b.dataset.conv)}`);
+    document.querySelectorAll(".conv").forEach((x) => x.classList.toggle("on", x === b));
+    renderMsgs();
+  }));
+  const form = document.getElementById("santo-form");
+  const input = document.getElementById("santo-input");
+  input.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); } };
+  form.onsubmit = (e) => { e.preventDefault(); askSanto(input.value); };
+}
+const santoAvatar = (size = "") => `<span class="santo-avatar ${size}" aria-hidden="true">S</span>`;
+
+function renderMsgs(pending) {
+  const box = document.getElementById("msgs");
+  if (!box) return;
+  const msgs = santoConv?.messages || [];
+  box.innerHTML = (msgs.length ? msgs.map((m) => m.role === "user"
+    ? `<div class="msg me"><div class="bubble">${esc(m.text)}</div></div>`
+    : `<div class="msg santo-msg">${santoAvatar()}<div class="bubble">${mdLite(m.text)}${m.tools?.length ? `<div class="muted small tools">Dati consultati: ${[...new Set(m.tools)].map(esc).join(", ")}</div>` : ""}</div></div>`).join("")
+    : `<div class="msg santo-msg">${santoAvatar()}<div class="bubble"><p>Ciao ${esc(me.name)}, sono <b>Santo</b>. Ti aiuto a leggere le partite con i numeri di RussoBet: probabilità, quote, value bet e notizie su squadre e calciatori. Da dove partiamo?</p>
+        <div class="suggest">${SANTO_SUGGESTIONS.map((q) => `<button class="chip-btn" data-ask="${esc(q)}">${esc(q)}</button>`).join("")}</div></div></div>`)
+    + (pending ? `<div class="msg me"><div class="bubble">${esc(pending)}</div></div><div class="msg santo-msg">${santoAvatar()}<div class="bubble typing"><span></span><span></span><span></span> Santo sta analizzando i dati…</div></div>` : "");
+  box.querySelectorAll("[data-ask]").forEach((b) => (b.onclick = () => askSanto(b.dataset.ask)));
+  box.scrollTop = box.scrollHeight;
+}
+
+async function askSanto(text) {
+  text = String(text || "").trim();
+  const input = document.getElementById("santo-input");
+  const btn = document.querySelector("#santo-form button");
+  if (!text || btn.disabled) return;
+  input.value = "";
+  btn.disabled = true;
+  renderMsgs(text);
+  try {
+    const isNew = !santoConv?.id;
+    const out = await send("/api/santo/chat", { message: text, conversationId: santoConv?.id });
+    santoConv = out.conversation;
+    if (isNew) { btn.disabled = false; await pageSanto(); return; }
+  } catch (err) {
+    santoConv = { ...(santoConv || { messages: [] }), messages: [...(santoConv?.messages || []), { role: "user", text }, { role: "santo", text: `⚠ ${err.message}` }] };
+  }
+  btn.disabled = false;
+  renderMsgs();
 }
 
 // ---------------------------------------------------------------- Router
@@ -455,12 +843,17 @@ async function route() {
   const [name, ...rest] = hash.split("/");
   const arg = decodeURIComponent(rest.join("/"));
   document.querySelectorAll("#nav a").forEach((a) => a.classList.toggle("active", a.dataset.route === (name === "league" ? "leagues" : name === "match" ? "" : name || "home")));
+  document.body.classList.toggle("page-santo", name === "santo");
   try {
     if (!name) await pageHome();
     else if (name === "leagues") await pageLeagues();
     else if (name === "league") await pageLeague(arg);
     else if (name === "match") await pageMatch(arg);
     else if (name === "performance") await pagePerformance();
+    else if (name === "value") await pageValue();
+    else if (name === "login" || name === "register") await pageAuth(name);
+    else if (name === "profile") await pageProfile();
+    else if (name === "santo") await pageSanto();
     else $app.innerHTML = `<div class="empty">Pagina non trovata.</div>`;
   } catch (err) {
     $app.innerHTML = `<div class="empty">Impossibile caricare i dati: ${esc(err.message)}</div>`;
@@ -480,6 +873,7 @@ document.addEventListener("mousemove", (e) => {
 });
 
 if (!memoryRouter) window.addEventListener("hashchange", () => { window.scrollTo(0, 0); route(); });
-await refreshStatus();
+await Promise.all([refreshStatus(), refreshMe()]);
+mountSlip();
 route();
 setInterval(refreshStatus, 30000);

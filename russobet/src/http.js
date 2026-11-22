@@ -10,7 +10,7 @@ export function createRateLimitedFetcher({ perMinute, name }) {
     last = Date.now();
   }
 
-  return function fetchJson(url, headers = {}) {
+  return function fetchJson(url, headers = {}, { withHeaders = false } = {}) {
     const run = async () => {
       for (let attempt = 1; attempt <= 3; attempt++) {
         await waitTurn();
@@ -30,7 +30,8 @@ export function createRateLimitedFetcher({ perMinute, name }) {
           const body = await res.text().catch(() => "");
           throw new Error(`${name}: HTTP ${res.status} ${body.slice(0, 200)}`);
         }
-        return res.json();
+        const data = await res.json();
+        return withHeaders ? { data, headers: res.headers } : data;
       }
     };
     const p = chain.then(run, run);

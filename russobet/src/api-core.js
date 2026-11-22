@@ -19,6 +19,20 @@ export function findMatch(db, id) {
   return null;
 }
 
+function oddsSummary(p) {
+  const o = p?.odds;
+  if (!o) return null;
+  const pick = (k) => {
+    const r = o.rows.find((x) => x.key === k);
+    return r ? { odds: r.best, bookmaker: r.bestBookmaker, edge: r.edge, value: r.value, movement: r.movement, prob: r.probability } : null;
+  };
+  return {
+    "1": pick("1"), X: pick("X"), "2": pick("2"), "O2.5": pick("O2.5"), "U2.5": pick("U2.5"),
+    topValue: o.topValue ? { key: o.topValue.key, label: o.topValue.label, odds: o.topValue.best, edge: o.topValue.edge, stakePct: o.topValue.stakePct, bookmaker: o.topValue.bestBookmaker } : null,
+    valueCount: o.valueBets.length,
+  };
+}
+
 function matchCard(db, l, m) {
   const p = l.predictions?.[m.id];
   const ledger = db.predictions[m.id];
@@ -32,7 +46,8 @@ function matchCard(db, l, m) {
       : ledger
         ? { probabilities: ledger.probabilities, mainPick: ledger.mainPick, bestBet: ledger.bestBet, confidence: ledger.confidence, over25: ledger.over25, btts: ledger.btts }
         : null,
-    outcome: ledger?.settled ? { hit1x2: ledger.hit1x2, hitMain: ledger.hitMain, hitBest: ledger.hitBest, backfilled: Boolean(ledger.backfilled) } : null,
+    odds: oddsSummary(p),
+    outcome: ledger?.settled ? { hit1x2: ledger.hit1x2, hitMain: ledger.hitMain, hitBest: ledger.hitBest, backfilled: Boolean(ledger.backfilled), value: ledger.value || null } : null,
     ai: ai ? { probabilities: ai.probabilities, pick: ai.pick, risk: ai.risk } : null,
   };
 }
@@ -67,6 +82,25 @@ export function listPredictions(db, query = {}) {
     }
   }
   return out.sort((a, b) => a.date.localeCompare(b.date));
+}
+
+/** Value bet delle prossime partite, ordinati per vantaggio del modello sulla quota. */
+export function listValueBets(db, query = {}) {
+  const days = Math.min(14, Math.max(1, Number(query.days) || 7));
+  const minEdge = Number(query.minEdge) || 0;
+  const to = Date.now() + days * 864e5;
+  const out = [];
+  for (const l of Object.values(db.leagues)) {
+    for (const [id, p] of Object.entries(l.predictions || {})) {
+      const m = l.matches.find((x) => x.id === id);
+      if (!m || !p.odds || Date.parse(m.date) > to) continue;
+      for (const v of p.odds.valueBets) {
+        if (v.edge < minEdge) continue;
+        out.push({ match: matchCard(db, l, m), bet: v, confidence: p.confidence });
+      }
+    }
+  }
+  return out.sort((a, b) => b.bet.edge - a.bet.edge);
 }
 
 export function h2hOf(l, m) {
@@ -107,7 +141,17 @@ export function performance(db) {
   };
   const byLeague = {};
   for (const p of all) (byLeague[p.leagueId] ||= []).push(p);
+  const money = (arr, get) => {
+    const bets = arr.map(get).filter(Boolean);
+    if (!bets.length) return null;
+    const profit = bets.reduce((s, b) => s + b.profit, 0);
+    const wins = bets.filter((b) => b.profit > 0).length;
+    return { bets: bets.length, wins, rate: Math.round((wins / bets.length) * 1000) / 10, profit: Math.round(profit * 100) / 100,
+      roi: Math.round((profit / bets.length) * 1000) / 10, avgOdds: Math.round((bets.reduce((s, b) => s + b.odds, 0) / bets.length) * 100) / 100 };
+  };
   return {
+    valueBets: money(all, (p) => (p.value && p.value.profit != null ? p.value : null)),
+    mainPickMoney: money(all, (p) => (p.mainOdds && p.mainProfit != null ? { profit: p.mainProfit, odds: p.mainOdds } : null)),
     settled: all.length,
     backfilled: all.filter((p) => p.backfilled).length,
     pending: Object.values(db.predictions).filter((p) => !p.settled).length,
