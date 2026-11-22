@@ -44,13 +44,22 @@ export async function refreshAll() {
       for (const id of Object.keys(db.leagues)) if (!id.startsWith("demo-")) delete db.leagues[id];
     }
     db.meta.progress = { done: 0, total: leagues.length };
+    const failures = [];
     for (const info of leagues) {
       try {
         await updateLeague(info);
       } catch (err) {
         log(`errore su ${info.name}: ${err.message}`);
+        failures.push(err.message);
       }
       db.meta.progress.done++;
+    }
+    if (leagues.length && failures.length === leagues.length) {
+      db.meta.lastError = /do not have access to this season/i.test(failures[0])
+        ? "il piano gratuito di API-Football non include la stagione in corso: serve un piano a pagamento oppure una chiave football-data.org (FOOTBALL_DATA_KEY)."
+        : failures[0];
+    } else if (!leagues.length) {
+      db.meta.lastError = "nessun campionato disponibile dalla fonte dati: controlla la chiave e l'elenco LEAGUES.";
     }
     db.meta.lastFullUpdate = new Date().toISOString();
     log(`completato: ${leagues.length} campionati`);
