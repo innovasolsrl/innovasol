@@ -13,15 +13,16 @@
   "author": "Innovasol S.r.l.",
   "license": "UNLICENSED",
   "devDependencies": {
-    "electron": "^45.6.1",
-    "electron-builder": "^26.18.0",
-    "esbuild": "^0.28.2",
     "@fontsource/inter": "^5.3.1",
     "@fontsource/outfit": "^5.3.1",
     "@noble/ciphers": "^2.4.0",
     "@noble/curves": "^2.4.0",
     "@noble/hashes": "^2.5.0",
-    "@noble/post-quantum": "^0.7.1"
+    "@noble/post-quantum": "^0.7.1",
+    "@scure/bip39": "^2.4.0",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2"
   },
   "productName": "Safe PQ",
   "private": true,

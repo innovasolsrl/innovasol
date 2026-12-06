@@ -31,3 +31,11 @@ export async function info() {
   if (desktop) return desktop.info();
   return { versione: 'web', piattaforma: 'browser' };
 }
+
+// Dopo aver copiato un segreto: svuota gli appunti dopo `secondi`, se contengono ancora quel testo
+export function pulisciAppuntiTra(testo, secondi = 30) {
+  setTimeout(async () => {
+    if (desktop) { await desktop.pulisciAppunti(testo); return; }
+    try { if ((await navigator.clipboard.readText()) === testo) await navigator.clipboard.writeText(''); } catch {}
+  }, secondi * 1000);
+}

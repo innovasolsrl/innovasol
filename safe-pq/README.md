@@ -14,6 +14,23 @@ App per cifrare e firmare documenti con algoritmi **resistenti ai computer quant
 Tutto avviene sul dispositivo: l'app non fa connessioni di rete (CSP `connect-src 'none'`).
 I file `.pqc` sono compatibili con lo strumento a riga di comando `tools/pq_cifra.py`.
 
+## Caveau
+
+La scheda **Caveau** custodisce ciò che ha valore: frasi di recupero dei wallet crypto
+(con verifica BIP39 in inglese e italiano), chiavi private, password, codici e PIN,
+documenti (atti, polizze, certificati) e note riservate, con un valore stimato facoltativo.
+
+- Ogni elemento è sigillato con la propria identità: stesso formato `.pqc` (X25519 + ML-KEM-768,
+  AES-256-GCM, firma ML-DSA-65). L'archivio `caveau.json` non contiene nulla in chiaro, nemmeno i titoli.
+- Si apre con la password della chiave privata, si chiude da solo dopo 5 minuti di inattività,
+  i segreti copiati vengono tolti dagli appunti dopo 30 secondi.
+- **Consegna a un contatto** (ad esempio un erede): l'elemento viene sigillato per la sua chiave
+  pubblica; lui lo apre dalla scheda Decifra e lo aggiunge al proprio Caveau.
+- **Backup**: file `.safepq` con gli elementi già cifrati.
+- Le criptovalute restano sulla blockchain: il Caveau protegge l'accesso ai fondi (frase e chiavi),
+  non è un wallet e non firma transazioni.
+- Piano Prova: fino a 10 elementi; piani a pagamento: senza limite.
+
 ## Avvio per sviluppo
 
 ```bash
@@ -30,7 +47,7 @@ di questa cartella: si scaricano dalla pagina della singola esecuzione, sezione 
 ## Struttura
 
 ```
-core/        motore crittografico e licenze (JavaScript puro, riusabile su mobile e web)
+core/        motore crittografico, Caveau e licenze (JavaScript puro, riusabile su mobile e web)
 renderer/    interfaccia (HTML, CSS, JS) + platform.js, unico file che cambia tra piattaforme
 desktop/     processo principale Electron e preload (ponte minimo verso il sistema)
 config/      chiave PUBBLICA del venditore per le licenze

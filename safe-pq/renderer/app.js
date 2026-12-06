@@ -4,6 +4,8 @@ import { unb64 } from '../core/pq.js';
 import LIC_PUB from '../config/licenza-pubblica.json';
 import { creaSchema } from './diagram.js';
 import * as P from './platform.js';
+import { initCaveau } from './caveau-ui.js';
+import { daJson as elementoDaJson } from '../core/caveau.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -13,7 +15,7 @@ const oggi = () => { const d = new Date(); return `${d.getFullYear()}-${String(d
 const te = new TextEncoder();
 const LIC_PK = unb64(LIC_PUB.pubblica);
 
-const S = { ids: [], files: {}, lic: null, licTesto: null };
+const S = { ids: [], files: {}, lic: null, licTesto: null, arch: {} };
 const D = creaSchema($('svg'), $('fig'), $('f-title'), esc);
 const prog = (p) => { $('prog').style.width = Math.round(p * 100) + '%'; };
 const piano = () => (S.lic?.valida ? S.lic.piano : PIANI.prova);
@@ -64,6 +66,7 @@ function render() {
   const pl = piano();
   $('e-limit').textContent = `Qualsiasi formato, fino a ${kb(pl.maxFile)} con il piano ${pl.nome}`;
   renderLicenza();
+  CAV?.render();
 }
 
 function renderLicenza() {
@@ -149,8 +152,17 @@ $('d-go').addEventListener('click', async () => {
     prog(1); $('f-state').textContent = 'Firma verificata';
     const nome = S.files.dec ? S.files.dec.name.replace(/\.pqc$/i, '') : 'messaggio.txt';
     let testo = null; try { testo = new TextDecoder('utf-8', { fatal: true }).decode(r.out); } catch {}
-    avviso('d-msg', 'ok', `Firma di <b>${esc(f.nome)}</b> verificata. Contenuto integro, ${kb(r.out.length)}.<div class="row"><button class="btn sec" id="d-save">Salva ${esc(nome)}</button></div>` + (testo !== null && r.out.length < 20000 && !S.files.dec ? `<pre>${esc(testo)}</pre>` : ''));
-    $('d-save').onclick = (ev) => salva(nome, r.out, ev.target);
+    let elem = null; try { if (testo !== null) elem = elementoDaJson(testo); } catch {}
+    if (elem) {
+      avviso('d-msg', 'ok', `Firma di <b>${esc(f.nome)}</b> verificata. Contiene un elemento del Caveau: <b>${esc(elem.titolo)}</b>.<div class="row"><button class="btn sec" id="d-cav">Aggiungi al mio Caveau</button></div>`);
+      $('d-cav').onclick = async (ev) => {
+        try { await CAV.ricevi(elem); ev.target.textContent = 'Aggiunto al Caveau'; registra(`Ricevuto nel Caveau: ${elem.titolo} da ${f.nome}`); }
+        catch (e) { ev.target.textContent = e.message; }
+      };
+    } else {
+      avviso('d-msg', 'ok', `Firma di <b>${esc(f.nome)}</b> verificata. Contenuto integro, ${kb(r.out.length)}.<div class="row"><button class="btn sec" id="d-save">Salva ${esc(nome)}</button></div>` + (testo !== null && r.out.length < 20000 && !S.files.dec ? `<pre>${esc(testo)}</pre>` : ''));
+      $('d-save').onclick = (ev) => salva(nome, r.out, ev.target);
+    }
     registra(`Decifrato ${nome} da ${f.nome}: firma valida`);
   } catch (e) { avviso('d-msg', 'err', esc(e.message)); $('f-state').textContent = 'Bloccato'; registra('Decifratura bloccata: ' + e.message); }
   b.disabled = false;
@@ -205,10 +217,15 @@ $('l-del').addEventListener('click', async () => {
   avviso('l-msg', 'ok', 'Licenza rimossa: torni al piano di prova.'); render();
 });
 
+/* ---------- caveau ---------- */
+const CAV = initCaveau({ $, esc, kb, piano, avviso, registra, prog, oggi, salva, perFp,
+  ids: () => S.ids, archivio: () => S.arch });
+
 /* ---------- schede ---------- */
 function vai(v) {
   for (const u of document.querySelectorAll('.tabs button')) u.setAttribute('aria-selected', u.dataset.v === v);
-  for (const x of ['enc', 'dec', 'keys', 'lic']) $('v-' + x).hidden = x !== v;
+  for (const x of ['enc', 'dec', 'cav', 'keys', 'lic']) $('v-' + x).hidden = x !== v;
+  $('mainwrap').classList.toggle('pieno', v === 'cav');
   if (v === 'enc' || v === 'dec') D.setRoute(v);
 }
 for (const t of document.querySelectorAll('.tabs button')) t.addEventListener('click', () => vai(t.dataset.v));
@@ -218,7 +235,7 @@ document.addEventListener('click', (e) => { const g = e.target.closest('[data-go
 (async () => {
   D.setRoute('enc');
   $('dev').hidden = !LIC_PUB.sviluppo;
-  const a = await P.archivioLeggi();
+  const a = await P.archivioLeggi(); S.arch = a;
   for (const k of a.chiavi || []) { try { await aggiungi(k.pub, k.priv, false); } catch {} }
   if (a.licenza) { S.lic = verificaLicenza(a.licenza, LIC_PK, oggi()); S.licTesto = a.licenza; }
   render();

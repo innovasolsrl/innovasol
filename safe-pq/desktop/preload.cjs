@@ -6,4 +6,5 @@ contextBridge.exposeInMainWorld('safepq', {
   archivioLeggi: () => ipcRenderer.invoke('archivio-leggi'),
   archivioScrivi: (chiave, valore) => ipcRenderer.invoke('archivio-scrivi', String(chiave), valore),
   info: () => ipcRenderer.invoke('info'),
+  pulisciAppunti: (testo) => ipcRenderer.invoke('pulisci-appunti', String(testo)),
 });

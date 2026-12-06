@@ -25,7 +25,7 @@ main .wrap{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:32
 .panel h2{font-size:24px;margin-bottom:6px}
 .lead{color:var(--mute);margin:0 0 18px;font-size:15px}
 label{display:block;font-weight:600;font-size:14px;margin:16px 0 6px}
-select,input[type=password],input[type=text],textarea{width:100%;font:16px Inter,sans-serif;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px 12px;min-height:44px}
+select,input[type=password],input[type=text],input[type=search],input[type=number],input:not([type]),textarea{width:100%;font:16px Inter,sans-serif;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px 12px;min-height:44px}
 textarea{min-height:96px;resize:vertical;font-size:14px}
 select:focus,input:focus,textarea:focus,button:focus-visible,.drop:focus-within{outline:3px solid var(--or);outline-offset:1px}
 .drop{position:relative;border:2px dashed var(--line);border-radius:10px;padding:16px;text-align:center;background:var(--bg);cursor:pointer;font-size:15px}
@@ -82,3 +82,38 @@ select:focus,input:focus,textarea:focus,button:focus-visible,.drop:focus-within{
 .lic dt{color:var(--mute)}.lic dd{margin:0;text-align:right;font-weight:600}
 .plan{font:600 28px/1.1 Outfit,Inter,sans-serif;margin:6px 0 2px}
 .anat .bar i{width:var(--w,0)}
+
+#mainwrap.pieno{grid-template-columns:minmax(0,1fr)}
+#mainwrap.pieno .side{display:none}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 14px}
+.chead{display:flex;justify-content:space-between;align-items:flex-end;gap:14px;flex-wrap:wrap;padding-bottom:14px;border-bottom:1px solid var(--line)}
+.chead h3{font:600 26px/1.1 Outfit,Inter,sans-serif;letter-spacing:-.02em;margin:0}
+.cstats{display:flex;gap:22px;flex-wrap:wrap;margin-top:8px;color:var(--mute);font-size:15px}
+.cstats b{color:var(--ink);font:600 22px Outfit,Inter,sans-serif;margin-right:6px;white-space:nowrap}
+.cbar{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:16px 0 6px}
+.cbar input{flex:1 1 220px;width:auto}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chips button{min-height:40px;padding:0 12px;border-radius:20px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:500 14px Inter,sans-serif;cursor:pointer}
+.chips button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.it{border-bottom:1px solid var(--line);padding:14px 0}
+.ih{display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:4px 16px;align-items:center}
+.ih b{font-size:17px;overflow-wrap:anywhere}
+.ih .v{font:600 18px Outfit,Inter,sans-serif;white-space:nowrap;text-align:right}
+.ih small{color:var(--mute);font-size:14px;overflow-wrap:anywhere}
+.ty{display:inline-block;font-size:13px;font-weight:600;padding:2px 8px;border-radius:5px;background:var(--sk2);margin-right:8px;white-space:nowrap}
+.ty.frase,.ty.chiave{background:var(--or);color:var(--orink)}
+.ok-b{color:var(--ok);font-weight:600}.ko-b{color:var(--bad);font-weight:600}
+.iact{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.iact .btn{min-height:40px;padding:0 14px;font-size:14px}
+.det{margin-top:12px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:14px}
+.det dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 16px;margin:0;font-size:15px}
+.det dt{color:var(--mute)}.det dd{margin:0;overflow-wrap:anywhere;font-family:ui-monospace,Menlo,monospace;font-size:14px}
+.words{display:grid;grid-template-columns:repeat(auto-fill,minmax(9.5em,1fr));gap:6px;margin:4px 0 0;padding:0;list-style:none;counter-reset:w}
+.words li{counter-increment:w;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:5px 8px;font:14px ui-monospace,Menlo,monospace}
+.words li::before{content:counter(w) ". ";color:var(--mute)}
+.ced{margin-top:16px;background:var(--bg);border:2px solid var(--sky);border-radius:12px;padding:18px}
+.ced h4{margin:0;font:600 20px Outfit,Inter,sans-serif}
+.chk{font-size:14px;margin-top:6px}
+.send{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}
+.send select{width:auto;flex:1 1 200px}
+@media(max-width:600px){.two{grid-template-columns:minmax(0,1fr)}.det dl{grid-template-columns:minmax(0,1fr)}.det dd{margin-bottom:6px}}

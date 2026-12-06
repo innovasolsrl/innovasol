@@ -7,10 +7,10 @@ const te = new TextEncoder(), td = new TextDecoder();
 const BEGIN = '-----BEGIN LICENZA SAFE PQ-----', END = '-----END LICENZA SAFE PQ-----';
 
 export const PIANI = {
-  prova:          { nome: 'Prova gratuita',  maxFile: 5 * 1024 * 1024,   uso: 'personale, valutazione' },
-  privato:        { nome: 'Privato',         maxFile: 250 * 1024 * 1024, uso: 'personale' },
-  professionista: { nome: 'Professionista',  maxFile: 250 * 1024 * 1024, uso: 'professionale e commerciale' },
-  azienda:        { nome: 'Azienda',         maxFile: 250 * 1024 * 1024, uso: 'aziendale, più postazioni' },
+  prova:          { nome: 'Prova gratuita',  maxFile: 5 * 1024 * 1024,   maxCaveau: 10,       uso: 'personale, valutazione' },
+  privato:        { nome: 'Privato',         maxFile: 250 * 1024 * 1024, maxCaveau: Infinity, uso: 'personale' },
+  professionista: { nome: 'Professionista',  maxFile: 250 * 1024 * 1024, maxCaveau: Infinity, uso: 'professionale e commerciale' },
+  azienda:        { nome: 'Azienda',         maxFile: 250 * 1024 * 1024, maxCaveau: Infinity, uso: 'aziendale, più postazioni' },
 };
 
 // Serializzazione canonica: chiavi in ordine fisso, così firma e verifica vedono gli stessi byte.
