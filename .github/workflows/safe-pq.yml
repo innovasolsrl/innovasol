@@ -1,11 +1,11 @@
-name: Cassaforte PQ - build
+name: Safe PQ - build
 
 on:
   workflow_dispatch:
   push:
     paths:
-      - 'cassaforte/**'
-      - '.github/workflows/cassaforte.yml'
+      - 'safe-pq/**'
+      - '.github/workflows/safe-pq.yml'
 
 permissions:
   contents: read
@@ -19,14 +19,14 @@ jobs:
     runs-on: ${{ matrix.os }}
     defaults:
       run:
-        working-directory: cassaforte
+        working-directory: safe-pq
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: cassaforte/package-lock.json
+          cache-dependency-path: safe-pq/package-lock.json
       - run: npm ci
       - run: npm test
       # Installer non firmati: per la vendita aggiungi i certificati (vedi README, "Firma del codice").
@@ -35,9 +35,9 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       - uses: actions/upload-artifact@v4
         with:
-          name: cassaforte-${{ matrix.os }}
+          name: safe-pq-${{ matrix.os }}
           path: |
-            cassaforte/release/*.exe
-            cassaforte/release/*.dmg
-            cassaforte/release/*.AppImage
+            safe-pq/release/*.exe
+            safe-pq/release/*.dmg
+            safe-pq/release/*.AppImage
           if-no-files-found: error

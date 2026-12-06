@@ -4,7 +4,7 @@ import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
 import { b64, unb64 } from './pq.js';
 
 const te = new TextEncoder(), td = new TextDecoder();
-const BEGIN = '-----BEGIN LICENZA CASSAFORTE-----', END = '-----END LICENZA CASSAFORTE-----';
+const BEGIN = '-----BEGIN LICENZA SAFE PQ-----', END = '-----END LICENZA SAFE PQ-----';
 
 export const PIANI = {
   prova:          { nome: 'Prova gratuita',  maxFile: 5 * 1024 * 1024,   uso: 'personale, valutazione' },
@@ -33,7 +33,7 @@ export function verificaLicenza(testo, venditorePk, oggi) {
     const pulito = String(testo).replace(BEGIN, '').replace(END, '').replace(/\s+/g, '');
     o = JSON.parse(td.decode(unb64(pulito)));
   } catch {
-    return { valida: false, motivo: 'Il testo non è una licenza Cassaforte.' };
+    return { valida: false, motivo: 'Il testo non è una licenza Safe PQ.' };
   }
   const d = o?.dati;
   if (!d || typeof o.firma !== 'string') return { valida: false, motivo: 'Licenza incompleta.' };

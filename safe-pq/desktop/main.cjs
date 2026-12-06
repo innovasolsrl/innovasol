@@ -22,7 +22,7 @@ let win;
 function crea() {
   win = new BrowserWindow({
     width: 1280, height: 860, minWidth: 380, minHeight: 600,
-    title: 'Cassaforte PQ', backgroundColor: '#ffffff', show: false,
+    title: 'Safe PQ', backgroundColor: '#ffffff', show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true, sandbox: true, nodeIntegration: false,

@@ -1,5 +1,5 @@
 {
-  "name": "cassaforte-pq",
+  "name": "safe-pq",
   "version": "1.0.0",
   "description": "Cifratura e firma di documenti resistenti ai computer quantistici",
   "main": "desktop/main.cjs",
@@ -23,12 +23,12 @@
     "@noble/hashes": "^2.5.0",
     "@noble/post-quantum": "^0.7.1"
   },
-  "productName": "Cassaforte PQ",
+  "productName": "Safe PQ",
   "private": true,
   "type": "module",
   "build": {
-    "appId": "it.innovasol.cassaforte",
-    "productName": "Cassaforte PQ",
+    "appId": "it.innovasol.safepq",
+    "productName": "Safe PQ",
     "copyright": "Copyright © Innovasol S.r.l.",
     "directories": {
       "output": "release",
@@ -48,7 +48,7 @@
           ]
         }
       ],
-      "artifactName": "Cassaforte-PQ-Setup-${version}.${ext}"
+      "artifactName": "Safe-PQ-Setup-${version}.${ext}"
     },
     "nsis": {
       "oneClick": false,
@@ -67,14 +67,14 @@
       ],
       "category": "public.app-category.productivity",
       "identity": null,
-      "artifactName": "Cassaforte-PQ-${version}-${arch}.${ext}"
+      "artifactName": "Safe-PQ-${version}-${arch}.${ext}"
     },
     "linux": {
       "target": [
         "AppImage"
       ],
       "category": "Utility",
-      "artifactName": "Cassaforte-PQ-${version}.${ext}",
+      "artifactName": "Safe-PQ-${version}.${ext}",
       "syncDesktopName": true
     },
     "publish": {
@@ -88,5 +88,5 @@
     "type": "git",
     "url": "https://github.com/innovasolsrl/innovasol.git"
   },
-  "desktopName": "cassaforte-pq.desktop"
+  "desktopName": "safe-pq.desktop"
 }

@@ -223,5 +223,5 @@ document.addEventListener('click', (e) => { const g = e.target.closest('[data-go
   if (a.licenza) { S.lic = verificaLicenza(a.licenza, LIC_PK, oggi()); S.licTesto = a.licenza; }
   render();
   const i = await P.info();
-  $('ver').textContent = `Cassaforte PQ ${i.versione}. Le chiavi sono salvate solo su questo dispositivo, quelle private protette dalla tua password.`;
+  $('ver').textContent = `Safe PQ ${i.versione}. Le chiavi sono salvate solo su questo dispositivo, quelle private protette dalla tua password.`;
 })();

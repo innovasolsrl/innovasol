@@ -1,4 +1,4 @@
-# Cassaforte PQ
+# Safe PQ
 
 App per cifrare e firmare documenti con algoritmi **resistenti ai computer quantistici**
 (standard NIST FIPS 203 e 204). Prima versione: **desktop** per Windows, macOS e Linux.
@@ -24,7 +24,7 @@ npm run dist      # crea l'installer per il sistema in uso, in release/
 ```
 
 Gli installer per **Windows (.exe), macOS (.dmg) e Linux (.AppImage)** vengono creati
-automaticamente da GitHub Actions (`.github/workflows/cassaforte.yml`) a ogni modifica
+automaticamente da GitHub Actions (`.github/workflows/safe-pq.yml`) a ogni modifica
 di questa cartella: si scaricano dalla pagina della singola esecuzione, sezione *Artifacts*.
 
 ## Struttura
@@ -61,18 +61,18 @@ Il repository contiene una chiave pubblica **di sviluppo** (`"sviluppo": true`, 
 una banda arancione). Sul tuo computer, una volta sola:
 
 ```bash
-node tools/licenze.mjs chiavi ~/segreti/cassaforte-venditore.json
+node tools/licenze.mjs chiavi ~/segreti/safepq-venditore.json
 ```
 
-- `~/segreti/cassaforte-venditore.json` è la chiave privata: **mai nel repository**, con un
-  backup cifrato (ad esempio un file `.key` della Cassaforte stessa o una chiavetta in cassaforte).
+- `~/segreti/safepq-venditore.json` è la chiave privata: **mai nel repository**, con un
+  backup cifrato (ad esempio cifrato con Safe PQ stessa e copiato su una chiavetta custodita in cassaforte).
   Chi la possiede può emettere licenze valide.
 - `config/licenza-pubblica.json` viene riscritto con `"sviluppo": false`: fai commit e ricompila.
 
 Emettere una licenza dopo il pagamento:
 
 ```bash
-node tools/licenze.mjs emetti ~/segreti/cassaforte-venditore.json \
+node tools/licenze.mjs emetti ~/segreti/safepq-venditore.json \
   --cliente "Studio Tecnico Rossi" --piano professionista --postazioni 2 --scadenza 2027-12-31
 ```
 
@@ -102,6 +102,6 @@ Limite noto: il numero di postazioni non è controllabile offline: è un vincolo
 - [ ] **Pagamenti e IVA**: per vendere in tutta l'UE conviene un *merchant of record* (es. Paddle, Lemon Squeezy, FastSpring) che gestisce IVA OSS e fatture; in alternativa e-commerce proprio con fatturazione elettronica.
 - [ ] **Esportazione**: il software di cifratura è un bene a duplice uso (Reg. UE 2021/821, categoria 5 parte 2). Il software per il mercato di massa venduto al pubblico gode in genere di una deroga, ma per vendite fuori UE va verificato.
 - [ ] **Privacy (GDPR)**: l'app non raccoglie dati; servono comunque informativa del sito e gestione dei dati dei clienti per la vendita.
-- [ ] **Marchio**: verifica della disponibilità di "Cassaforte PQ" (UIBM/EUIPO) prima di investire nel nome.
+- [ ] **Marchio**: verifica della disponibilità di "Safe PQ" (UIBM/EUIPO) prima di investire nel nome.
 - [ ] **Componenti open source**: licenze MIT (librerie @noble) e OFL (caratteri Inter e Outfit), compatibili con la vendita;
   gli avvisi sono inclusi in `THIRD_PARTY_NOTICES.txt` dentro l'app.

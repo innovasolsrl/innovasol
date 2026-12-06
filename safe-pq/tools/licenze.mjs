@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Strumento del VENDITORE per gestire le licenze della Cassaforte.
+// Strumento del VENDITORE per gestire le licenze di Safe PQ.
 //
 //   node tools/licenze.mjs chiavi <file-privato.json>
 //       Crea la coppia di chiavi del venditore. La parte privata va in <file-privato.json>

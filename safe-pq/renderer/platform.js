@@ -1,7 +1,7 @@
 // Strato piattaforma: lo stesso codice gira come app desktop (Electron) e, in futuro,
 // come app mobile (Capacitor) o web. Solo questo file cambia da una piattaforma all'altra.
-const desktop = typeof window !== 'undefined' && window.cassaforte;
-const LS = 'cassaforte-archivio';
+const desktop = typeof window !== 'undefined' && window.safepq;
+const LS = 'safepq-archivio';
 
 export const piattaforma = desktop ? 'desktop' : 'web';
 
