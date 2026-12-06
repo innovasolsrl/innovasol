@@ -1,0 +1,92 @@
+{
+  "name": "cassaforte-pq",
+  "version": "1.0.0",
+  "description": "Cifratura e firma di documenti resistenti ai computer quantistici",
+  "main": "desktop/main.cjs",
+  "scripts": {
+    "build": "node scripts/build-renderer.mjs",
+    "start": "npm run build && electron .",
+    "test": "node --test test/*.test.mjs",
+    "dist": "npm run build && electron-builder",
+    "licenze": "node tools/licenze.mjs"
+  },
+  "author": "Innovasol S.r.l.",
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "@fontsource/inter": "^5.3.1",
+    "@fontsource/outfit": "^5.3.1",
+    "@noble/ciphers": "^2.4.0",
+    "@noble/curves": "^2.4.0",
+    "@noble/hashes": "^2.5.0",
+    "@noble/post-quantum": "^0.7.1"
+  },
+  "productName": "Cassaforte PQ",
+  "private": true,
+  "type": "module",
+  "build": {
+    "appId": "it.innovasol.cassaforte",
+    "productName": "Cassaforte PQ",
+    "copyright": "Copyright © Innovasol S.r.l.",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "desktop/**",
+      "dist-renderer/**",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "Cassaforte-PQ-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "perMachine": false
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "category": "public.app-category.productivity",
+      "identity": null,
+      "artifactName": "Cassaforte-PQ-${version}-${arch}.${ext}"
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "Utility",
+      "artifactName": "Cassaforte-PQ-${version}.${ext}",
+      "syncDesktopName": true
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "innovasolsrl",
+      "repo": "innovasol",
+      "releaseType": "draft"
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/innovasolsrl/innovasol.git"
+  },
+  "desktopName": "cassaforte-pq.desktop"
+}
