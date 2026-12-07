@@ -7,6 +7,9 @@ import * as P from './platform.js';
 import { initCaveau } from './caveau-ui.js';
 import { daJson as elementoDaJson } from '../core/caveau.js';
 
+// Avvia l'interfaccia nella pagina corrente. signal (facoltativo) rimuove ascoltatori e osservatori
+// quando la pagina viene smontata (versione web dentro un'app React).
+export function avvia({ signal } = {}) {
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const kb = (n) => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1).replace('.', ',') + ' KB' : (n / 1048576).toFixed(1).replace('.', ',') + ' MB';
@@ -16,7 +19,7 @@ const te = new TextEncoder();
 const LIC_PK = unb64(LIC_PUB.pubblica);
 
 const S = { ids: [], files: {}, lic: null, licTesto: null, arch: {} };
-const D = creaSchema($('svg'), $('fig'), $('f-title'), esc);
+const D = creaSchema($('svg'), $('fig'), $('f-title'), esc, signal);
 const prog = (p) => { $('prog').style.width = Math.round(p * 100) + '%'; };
 const piano = () => (S.lic?.valida ? S.lic.piano : PIANI.prova);
 
@@ -107,8 +110,8 @@ for (const [z, inp, nm, k] of [['e-drop', 'e-file', 'e-fname', 'enc'], ['d-drop'
   $(inp).addEventListener('change', (e) => { if (e.target.files[0]) scegli(e.target.files[0]); });
 }
 // Un file trascinato fuori dalle zone non deve far navigare la finestra
-window.addEventListener('dragover', (e) => e.preventDefault());
-window.addEventListener('drop', (e) => e.preventDefault());
+window.addEventListener('dragover', (e) => e.preventDefault(), { signal });
+window.addEventListener('drop', (e) => e.preventDefault(), { signal });
 
 /* ---------- cifra ---------- */
 $('e-go').addEventListener('click', async () => {
@@ -218,7 +221,7 @@ $('l-del').addEventListener('click', async () => {
 });
 
 /* ---------- caveau ---------- */
-const CAV = initCaveau({ $, esc, kb, piano, avviso, registra, prog, oggi, salva, perFp,
+const CAV = initCaveau({ $, esc, kb, piano, avviso, registra, prog, oggi, salva, perFp, signal,
   ids: () => S.ids, archivio: () => S.arch });
 
 /* ---------- schede ---------- */
@@ -229,16 +232,18 @@ function vai(v) {
   if (v === 'enc' || v === 'dec') D.setRoute(v);
 }
 for (const t of document.querySelectorAll('.tabs button')) t.addEventListener('click', () => vai(t.dataset.v));
-document.addEventListener('click', (e) => { const g = e.target.closest('[data-go]'); if (g) vai(g.dataset.go); });
+document.addEventListener('click', (e) => { const g = e.target.closest('[data-go]'); if (g) vai(g.dataset.go); }, { signal });
 
 /* ---------- avvio ---------- */
 (async () => {
   D.setRoute('enc');
   $('dev').hidden = !LIC_PUB.sviluppo;
   const a = await P.archivioLeggi(); S.arch = a;
+  if (signal?.aborted) return; // pagina già smontata (React in modalità sviluppo monta due volte)
   for (const k of a.chiavi || []) { try { await aggiungi(k.pub, k.priv, false); } catch {} }
   if (a.licenza) { S.lic = verificaLicenza(a.licenza, LIC_PK, oggi()); S.licTesto = a.licenza; }
   render();
   const i = await P.info();
   $('ver').textContent = `Safe PQ ${i.versione}. Le chiavi sono salvate solo su questo dispositivo, quelle private protette dalla tua password.`;
 })();
+}

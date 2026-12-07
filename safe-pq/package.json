@@ -8,7 +8,8 @@
     "start": "npm run build && electron .",
     "test": "node --test test/*.test.mjs",
     "dist": "npm run build && electron-builder",
-    "licenze": "node tools/licenze.mjs"
+    "licenze": "node tools/licenze.mjs",
+    "base44": "node scripts/build-base44.mjs"
   },
   "author": "Innovasol S.r.l.",
   "license": "UNLICENSED",
@@ -22,7 +23,8 @@
     "@scure/bip39": "^2.4.0",
     "electron": "^45.6.1",
     "electron-builder": "^26.18.0",
-    "esbuild": "^0.28.2"
+    "esbuild": "^0.28.2",
+    "htmltojsx": "^0.3.0"
   },
   "productName": "Safe PQ",
   "private": true,

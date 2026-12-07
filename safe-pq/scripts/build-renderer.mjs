@@ -5,7 +5,7 @@ import fs from 'node:fs';
 fs.rmSync('dist-renderer', { recursive: true, force: true });
 fs.mkdirSync('dist-renderer/fonts', { recursive: true });
 await build({
-  entryPoints: ['renderer/app.js'], bundle: true, minify: true, format: 'iife',
+  entryPoints: ['renderer/desktop.js'], bundle: true, minify: true, format: 'iife',
   target: ['chrome120'], outfile: 'dist-renderer/app.js', legalComments: 'external',
 });
 for (const f of ['index.html', 'style.css']) fs.copyFileSync(`renderer/${f}`, `dist-renderer/${f}`);

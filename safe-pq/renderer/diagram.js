@@ -1,5 +1,5 @@
 // Schema animato delle fasi crittografiche (SVG disegnato a misura reale)
-export function creaSchema(svg, figura, titolo, esc) {
+export function creaSchema(svg, figura, titolo, esc, signal) {
  const S = { route: 'enc' };
 const ROUTES = {
  enc: { title:'Percorso di cifratura', nodes:[
@@ -49,6 +49,7 @@ function draw(){
  svg.innerHTML = h;
 }
 const ro = new ResizeObserver(draw); ro.observe(figura);
+signal?.addEventListener('abort', () => ro.disconnect());
 const tick = () => new Promise(r => setTimeout(r, 260));
 async function step(id, fn){ ST[id] = 'act'; draw(); await tick(); try { const v = await fn(); ST[id] = 'done'; draw(); return v; } catch(e){ ST[id] = 'err'; draw(); throw e; } }
  return { setRoute, step, draw, ST, ROUTES };

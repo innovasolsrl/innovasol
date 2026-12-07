@@ -44,7 +44,9 @@ export function initCaveau(ctx) {
     clearTimeout(V.timer);
     if (V.io) V.timer = setTimeout(() => { chiudi(); avviso('c-msg', 'ok', 'Caveau chiuso automaticamente dopo 5 minuti di inattività.'); }, BLOCCO_MIN * 60000);
   }
-  for (const ev of ['pointerdown', 'keydown']) document.addEventListener(ev, () => V.io && riarma(), { passive: true });
+  for (const ev of ['pointerdown', 'keydown']) document.addEventListener(ev, () => V.io && riarma(), { passive: true, signal: ctx.signal });
+  // Pagina smontata: chiavi azzerate e timer fermati, senza toccare un DOM che non c'è più
+  ctx.signal?.addEventListener('abort', () => { clearTimeout(V.timer); if (V.io) for (const k of ['xs', 'kemSk', 'dsaSk']) V.io[k]?.fill?.(0); V.io = null; });
 
   function chiudi() {
     if (V.io) for (const k of ['xs', 'kemSk', 'dsaSk']) V.io[k]?.fill?.(0); // azzera le chiavi in memoria

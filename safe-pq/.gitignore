@@ -3,3 +3,4 @@ dist-renderer/
 release/
 *.vendor.json
 venditore*.json
+build-web/
