@@ -2,7 +2,9 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Il repository contiene una sola app, `russobet/`: un sito di soli pronostici calcistici. Calcola le probabilità delle partite, le confronta con le quote dei bookmaker per trovare i value bet e offre un assistente AI chiamato "Santo". **Non** accetta scommesse. Commenti nel codice, testi dell'interfaccia, messaggi di commit e README sono in **italiano**: mantieni questa lingua.
+Il repository contiene due parti indipendenti:
+- `direzione-aziendale/`: la Direzione Aziendale di Innovasol, una raccolta di note in Markdown con un proprio `CLAUDE.md` e la skill `revisione-settimanale`. Per lavorarci segui il suo `CLAUDE.md`; il resto di questo file non la riguarda.
+- `russobet/`: un sito di soli pronostici calcistici. Calcola le probabilità delle partite, le confronta con le quote dei bookmaker per trovare i value bet e offre un assistente AI chiamato "Santo". **Non** accetta scommesse. Commenti nel codice, testi dell'interfaccia, messaggi di commit e README sono in **italiano**: mantieni questa lingua.
 
 ## Comandi
 
