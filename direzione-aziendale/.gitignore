@@ -1,0 +1,6 @@
+# Le schede contengono dati di clienti: non vanno in un repository pubblico.
+commesse/*.md
+!commesse/_modello.md
+persone/*.md
+!persone/_modello.md
+revisioni/*.md

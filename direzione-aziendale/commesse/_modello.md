@@ -1,8 +1,9 @@
 ---
 cliente: "[[persone/…]]"
-tipo: fotovoltaico       # fotovoltaico | accumulo | clima | pompa di calore | wallbox | pulizia moduli
-stato: preventivo        # preventivo | in attesa | in corso | da collaudare | chiusa
+tipo: []                 # fotovoltaico, accumulo, clima, pompa di calore, wallbox, elettrico, idrico sanitario…
+stato:                  # come in Edilizia in Cloud (es. Contratto Firmato, Materiale Ordinato, Installazione in corso)
 codice_gestionale:       # codice della commessa in Edilizia in Cloud
+id_gestionale:           # id della commessa in Edilizia in Cloud
 indirizzo:
 aggiornata_il: AAAA-MM-GG
 prossimo_passo:

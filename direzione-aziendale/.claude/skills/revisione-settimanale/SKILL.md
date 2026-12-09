@@ -9,12 +9,15 @@ Lavora nella cartella `direzione-aziendale/` e rispetta le regole del suo `CLAUD
 
 ## 1. Commesse
 Leggi l'intestazione di ogni file in `commesse/` (salta `_modello.md`). Segnala:
-- le commesse non chiuse con `aggiornata_il` più vecchio di **14 giorni**;
+- le commesse con `aggiornata_il` più vecchio di **14 giorni**;
 - le commesse senza `prossimo_passo`;
-- le commesse in stato `da collaudare` (la DiCo va preparata con la skill dedicata).
+- le commesse con data di fine lavori già passata (dal diario o dal gestionale) che non risultano concluse;
+- le commesse arrivate al 100% di avanzamento nel gestionale: la DiCo va preparata con la skill dedicata.
+
+Lo `stato` è quello di Edilizia in Cloud: se il gestionale riporta uno stato diverso da quello del file, aggiorna il file e annotalo nel diario.
 
 ## 2. Persone
-Leggi l'intestazione di ogni file in `persone/` (salta `_modello.md`). Segnala i clienti con almeno una commessa aperta e `ultimo_contatto` più vecchio di **30 giorni**.
+Leggi l'intestazione di ogni file in `persone/` (salta `_modello.md`). Segnala i clienti con almeno una commessa aperta e `ultimo_contatto` più vecchio di **30 giorni** o vuoto. Raggruppa le schede senza telefono o email in un'unica riga "schede da completare".
 
 ## 3. Gestionale
 Se il connettore Edilizia in Cloud è disponibile, raccogli:
