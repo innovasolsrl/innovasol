@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Safe PQ</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="dev" id="dev" hidden>Build di sviluppo: le licenze sono firmate con una chiave di test. Prima di vendere genera la chiave del venditore (vedi README).</div>
+<header class="top band">
+ <div class="wrap">
+  <div>
+   <h1>Safe PQ</h1>
+   <p>Cifra e firma documenti con gli standard NIST resistenti ai computer quantistici. Tutto resta su questo computer: nessun file, chiave o password viene inviato in rete.</p>
+  </div>
+  <div class="algs" aria-label="Algoritmi"><span>ML-KEM-768</span><span>X25519</span><span>ML-DSA-65</span><span>AES-256-GCM</span></div>
+  <nav class="tabs" role="tablist">
+   <button role="tab" id="t-enc" aria-selected="true" data-v="enc">Cifra</button>
+   <button role="tab" id="t-dec" aria-selected="false" data-v="dec">Decifra</button>
+   <button role="tab" id="t-cav" aria-selected="false" data-v="cav">Caveau</button>
+   <button role="tab" id="t-keys" aria-selected="false" data-v="keys">Chiavi</button>
+   <button role="tab" id="t-lic" aria-selected="false" data-v="lic">Licenza</button>
+  </nav>
+ </div>
+</header>
+
+<main class="band">
+ <div class="wrap" id="mainwrap">
+  <div>
+   <section class="panel" id="v-enc">
+    <h2>Cifra e firma</h2>
+    <p class="lead">Solo il destinatario potrà aprirlo e saprà con certezza che l'hai inviato tu.</p>
+    <div class="empty" id="e-empty" hidden><b>Crea prima la tua identità</b>Ti servono una chiave tua e la chiave pubblica del destinatario.<div class="row" style="justify-content:center"><button class="btn" data-go="keys">Vai a Chiavi</button></div></div>
+    <div id="e-form">
+     <label for="e-from">Firma come</label><select id="e-from"></select>
+     <label for="e-to">Destinatario</label><select id="e-to"></select>
+     <label>Documento</label>
+     <div class="drop" id="e-drop"><input type="file" id="e-file"><b id="e-fname">Trascina qui un file o fai clic per sceglierlo</b><small id="e-limit">Qualsiasi formato</small></div>
+     <div class="or">oppure un messaggio</div>
+     <textarea id="e-text" aria-label="Messaggio da cifrare" placeholder="Scrivi un messaggio riservato"></textarea>
+     <label for="e-pw">Password della tua chiave</label><input type="password" id="e-pw" autocomplete="current-password">
+     <div class="row"><button class="btn" id="e-go">Cifra e firma</button></div>
+    </div>
+    <div class="msg" id="e-msg"></div>
+   </section>
+
+   <section class="panel" id="v-dec" hidden>
+    <h2>Verifica e decifra</h2>
+    <p class="lead">Prima si controlla la firma del mittente, poi si apre il contenuto. Aprire i file ricevuti è sempre gratuito.</p>
+    <div class="empty" id="d-empty" hidden><b>Ti serve la tua chiave privata</b>Crea la tua identità o importa il tuo file .key.<div class="row" style="justify-content:center"><button class="btn" data-go="keys">Vai a Chiavi</button></div></div>
+    <div id="d-form">
+     <label for="d-me">La tua chiave</label><select id="d-me"></select>
+     <label for="d-from">Mittente atteso</label><select id="d-from"></select>
+     <label>File cifrato (.pqc)</label>
+     <div class="drop" id="d-drop"><input type="file" id="d-file"><b id="d-fname">Trascina qui il file .pqc</b><small>Compatibile con lo strumento pq_cifra.py</small></div>
+     <div class="or">oppure incolla un messaggio cifrato</div>
+     <textarea id="d-text" aria-label="Messaggio cifrato" placeholder="-----BEGIN PQ-CIFRA-----"></textarea>
+     <label for="d-pw">Password della tua chiave</label><input type="password" id="d-pw" autocomplete="current-password">
+     <div class="row"><button class="btn" id="d-go">Verifica e decifra</button></div>
+    </div>
+    <div class="msg" id="d-msg"></div>
+   </section>
+
+
+   <section class="panel" id="v-cav" hidden>
+    <h2>Caveau</h2>
+    <p class="lead">Custodisci frasi di recupero dei wallet crypto, chiavi private, password, codici e documenti di valore. Tutto è cifrato e firmato con la tua identità post-quantistica e resta su questo computer.</p>
+    <div class="empty" id="c-empty" hidden><b>Crea prima la tua identità</b>Il Caveau si apre con la tua chiave privata e la sua password.<div class="row" style="justify-content:center"><button class="btn" data-go="keys">Vai a Chiavi</button></div></div>
+    <div id="c-lock">
+     <div class="two"><div><label for="c-id">Identità</label><select id="c-id"></select></div>
+     <div><label for="c-pw">Password</label><input type="password" id="c-pw" autocomplete="current-password"></div></div>
+     <div class="row"><button class="btn" id="c-go">Apri il Caveau</button></div>
+     <p class="note">Le criptovalute restano sulla blockchain: il Caveau protegge ciò che dà accesso ai fondi, cioè frase di recupero e chiavi. Per spendere usi il tuo wallet. Inserisci una frase di recupero solo su un computer di cui ti fidi.</p>
+    </div>
+    <div id="c-open" hidden>
+     <div class="chead"><div><h3 id="c-title"></h3><div class="cstats" id="c-stats"></div></div>
+      <div class="row" style="margin:0"><button class="btn" id="c-new">Nuovo elemento</button><button class="btn sec" id="c-exp">Esporta backup</button><span class="btn sec drop"><input type="file" id="c-imp" accept=".safepq,.json" aria-label="Importa backup del Caveau">Importa backup</span><button class="btn sec" id="c-close">Chiudi</button></div></div>
+     <form class="ced" id="c-ed" hidden></form>
+     <div class="cbar"><div class="chips" id="c-filt"></div><input type="search" id="c-q" placeholder="Cerca per titolo, rete, servizio" aria-label="Cerca nel Caveau"></div>
+     <div id="c-list"></div>
+     <p class="note">Il Caveau si chiude da solo dopo 5 minuti senza attività. I segreti copiati vengono tolti dagli appunti dopo 30 secondi.</p>
+    </div>
+    <div class="msg" id="c-msg"></div>
+   </section>
+   <section class="panel" id="v-keys" hidden>
+    <h2>Chiavi e contatti</h2>
+    <p class="lead">Crea la tua identità, poi scambia la chiave pubblica (.pub) con i contatti e confrontate l'impronta a voce o di persona.</p>
+    <label for="k-name">Nome della nuova identità</label><input type="text" id="k-name" placeholder="es. Studio Rossi, Mario Rossi">
+    <label for="k-pw">Password (almeno 10 caratteri)</label><input type="password" id="k-pw" autocomplete="new-password">
+    <label for="k-pw2">Ripeti la password</label><input type="password" id="k-pw2" autocomplete="new-password">
+    <div class="row"><button class="btn" id="k-go">Genera chiavi</button>
+     <span class="btn sec drop"><input type="file" id="k-imp" accept=".pub,.key,.json" multiple aria-label="Importa chiavi">Importa .pub / .key</span></div>
+    <div class="msg" id="k-msg"></div>
+    <div class="keys" id="k-list"></div>
+   </section>
+
+   <section class="panel" id="v-lic" hidden>
+    <h2>Licenza</h2>
+    <p class="lead">La licenza è firmata in modo post-quantistico e si verifica senza connessione.</p>
+    <div class="plan" id="l-plan"></div>
+    <dl class="lic" id="l-det"></dl>
+    <label for="l-text">Incolla qui la licenza ricevuta</label>
+    <textarea id="l-text" placeholder="-----BEGIN LICENZA SAFE PQ-----"></textarea>
+    <div class="row"><button class="btn" id="l-go">Attiva licenza</button><button class="btn sec" id="l-del" hidden>Rimuovi licenza</button></div>
+    <div class="msg" id="l-msg"></div>
+   </section>
+  </div>
+
+  <div class="side">
+   <section>
+    <div class="cap"><h3 id="f-title">Percorso di cifratura</h3><span id="f-state">Pronto</span></div>
+    <div class="fig" id="fig"><svg id="svg" role="img" aria-label="Schema delle fasi crittografiche"></svg></div>
+    <div class="prog" aria-hidden="true"><i id="prog"></i></div>
+   </section>
+   <section class="anat">
+    <div class="cap"><h3>Anatomia del file</h3><span id="a-tot"></span></div>
+    <div id="anat"><p class="note">Cifra o apri un file per vedere di cosa è fatto.</p></div>
+   </section>
+   <section>
+    <div class="cap"><h3>Registro</h3><span>questa sessione</span></div>
+    <ul class="log" id="log"></ul>
+    <p class="note" id="ver"></p>
+   </section>
+  </div>
+ </div>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
