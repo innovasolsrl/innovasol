@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Genera la colonna sonora e la normalizza a -14 LUFS (due passaggi di loudnorm).
+# Uso: scripts/audio.sh [colonna|colonna-calma]. Genera la colonna sonora e la normalizza a -14 LUFS (due passaggi di loudnorm).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-node scripts/colonna.mjs
+node scripts/${1:-colonna}.mjs
 IN=public/audio/colonna-grezza.wav OUT=public/audio/colonna.wav
 J=$(ffmpeg -hide_banner -i "$IN" -af loudnorm=I=-14:TP=-1.5:LRA=11:print_format=json -f null - 2>&1 | sed -n '/^{/,/^}/p')
 v() { echo "$J" | grep "\"$1\"" | sed -E 's/.*: "([^"]+)".*/\1/'; }

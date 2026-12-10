@@ -1,6 +1,8 @@
-// Colonna sonora sintetizzata da zero (niente diritti): base musicale a 120 BPM + effetti
-// sincronizzati con i tagli del video. Uscita: public/audio/colonna-grezza.wav
-// Uso: node scripts/colonna.mjs  (poi scripts/audio.sh normalizza a -14 LUFS)
+// Colonna sonora "virale" (stile dance-pop da Reel/TikTok), sintetizzata da zero: niente diritti.
+// 0–3 s: intro filtrata + salita + rullata, un attimo di silenzio, poi il DROP sul primo taglio.
+// Fasi e riepilogo: cassa dritta, clap, charleston in sedicesimi, basso 808, accordi "pompati"
+// dal sidechain e un riff pizzicato. Chiusura: mezzo tempo, colpo finale e dissolvenza.
+// Uscita: public/audio/colonna-grezza.wav (poi scripts/audio.sh normalizza a -14 LUFS).
 import fs from "node:fs";
 
 const SR = 48000, FPS = 30, BPM = 120;
@@ -9,74 +11,139 @@ const fr = (s) => Math.round(s * FPS);
 const HOOK = fr(T.hook), STEP = fr(T.step), STEPS = STEP * T.steps, PAY = fr(T.payoff), CTA = fr(T.cta);
 const TOTAL = HOOK + STEPS + PAY + CTA;
 const DUR = TOTAL / FPS, N = Math.ceil(DUR * SR);
-const L = new Float32Array(N), R = new Float32Array(N);
-const beat = 60 / BPM;
 const sec = (f) => f / FPS;
+const DROP = sec(HOOK), CUT2 = sec(HOOK + STEPS), CUT3 = sec(HOOK + STEPS + PAY);
+const B = 60 / BPM, BAR = 4 * B;
 const midi = (m) => 440 * 2 ** ((m - 69) / 12);
-let seed = 7;
+let seed = 11;
 const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1;
 
-const add = (t0, len, fn, gain = 1, pan = 0) => {
-  const a = Math.max(0, Math.floor(t0 * SR)), b = Math.min(N, Math.floor((t0 + len) * SR));
+// Due bus: "pompa" (subisce il sidechain della cassa) e "secco"
+const bus = () => ({ L: new Float32Array(N), R: new Float32Array(N) });
+const PUMP = bus(), DRY = bus();
+const add = (b, t0, len, fn, gain = 1, pan = 0) => {
+  const a = Math.max(0, Math.floor(t0 * SR)), e = Math.min(N, Math.floor((t0 + len) * SR));
   const gl = gain * Math.min(1, 1 - pan), gr = gain * Math.min(1, 1 + pan);
-  for (let i = a; i < b; i++) { const v = fn((i - a) / SR, (i - a) / (b - a)); L[i] += v * gl; R[i] += v * gr; }
+  for (let i = a; i < e; i++) { const v = fn((i - a) / SR, (i - a) / Math.max(1, e - a)); b.L[i] += v * gl; b.R[i] += v * gr; }
 };
-const env = (t, len, at = 0.01, rel = 0.1) => Math.min(1, t / at) * Math.min(1, Math.max(0, (len - t) / rel));
+const saw = (f, x, h = 14) => { let s = 0; for (let k = 1; k <= h; k++) s += Math.sin(2 * Math.PI * f * k * x) / k; return s * 0.6; };
+const adsr = (x, len, a = 0.005, r = 0.08) => Math.min(1, x / a) * Math.min(1, Math.max(0, (len - x) / r));
 
-// Accordi: Do, Sol, La-, Fa (2 battute ciascuno)
-const CHORDS = [[60, 64, 67], [55, 59, 62], [57, 60, 64], [53, 57, 60]];
-const BAR = beat * 4;
-for (let t = 0, k = 0; t < DUR; t += BAR * 2, k++) {
-  const ch = CHORDS[k % 4], len = Math.min(BAR * 2 + 0.3, DUR - t);
-  ch.forEach((m, j) => {
-    [-0.07, 0.07].forEach((det, d) => {
-      const f = midi(m) * 2 ** (det / 12);
-      add(t, len, (x) => env(x, len, 0.6, 0.6) * (Math.sin(2 * Math.PI * f * x) + 0.25 * Math.sin(4 * Math.PI * f * x) + 0.1 * Math.sin(6 * Math.PI * f * x)), 0.045, d ? 0.4 : -0.4);
-    });
+// Accordi: La-, Fa, Do, Sol (un accordo per battuta, ancorati al drop) – giro tipico pop
+const PROG = [[57, 60, 64], [53, 57, 60], [48, 52, 55], [55, 59, 62]];
+const chordAt = (t) => PROG[((Math.floor((t - DROP) / BAR) % 4) + 4) % 4];
+
+/* ---------- INTRO (0 – 3 s) ---------- */
+for (let t = 0; t < DROP - 0.15; t += B) {
+  // accordi staccati, scuri (poche armoniche = filtro chiuso che si apre)
+  const open = Math.round(3 + 9 * (t / DROP)), ch = PROG[0];
+  ch.forEach((m, j) => add(DRY, t, B * 0.45, (x) => adsr(x, B * 0.45, 0.004, 0.06) * saw(midi(m + 12), x, open), 0.12, j - 1 ? 0.35 : -0.35));
+}
+// salita di rumore (riser) con filtro che si apre
+{ let lp = 0; add(DRY, 0.4, DROP - 0.55, (x, p) => { lp += (rnd() - lp) * (0.01 + 0.5 * p * p); return lp * p * p; }, 0.9); }
+// rullata che accelera (ottavi → sedicesimi → trentaduesimi)
+const roll = (from, to, gain) => {
+  for (let t = from; t < to - 0.02;) {
+    const p = (t - from) / (to - from), step = p < 0.5 ? B / 2 : p < 0.8 ? B / 4 : B / 8;
+    add(DRY, t, 0.12, (x) => (rnd() * 0.8 + Math.sin(2 * Math.PI * (190 + 160 * p) * x) * 0.5) * Math.exp(-x * 30), gain * (0.25 + 0.75 * p));
+    t += step;
+  }
+};
+roll(DROP - 2 * B * 2, DROP - 0.12, 0.35);
+
+/* ---------- GROOVE (drop → fine) ---------- */
+const halfTime = (t) => t >= CUT3 + B * 2; // chiusura a mezzo tempo dopo il logo
+const END = DUR - 0.5;
+const kickT = [];
+for (let t = DROP; t < END; t += B) {
+  const beatN = Math.round((t - DROP) / B);
+  if (halfTime(t) && beatN % 2) continue;
+  kickT.push(t);
+  add(DRY, t, 0.45, (x) => Math.tanh(1.6 * Math.sin(2 * Math.PI * (48 + 130 * Math.exp(-x * 28)) * x)) * Math.exp(-x * 6.5), 0.75);
+  add(DRY, t, 0.01, (x) => rnd() * (1 - x / 0.01), 0.25); // click d'attacco
+}
+for (let t = DROP; t < END; t += B / 4) {
+  const n = Math.round((t - DROP) / (B / 4)), inBeat = n % 4;
+  if (halfTime(t) && inBeat % 2) continue;
+  // charleston: sedicesimi con accento sul controtempo, aperto sul "e"
+  const open = inBeat === 2;
+  add(DRY, t, open ? 0.18 : 0.04, (x) => { const v = rnd() - (rnd() * 0.6); return v * Math.exp(-x * (open ? 18 : 90)); }, open ? 0.12 : 0.07 + (inBeat === 0 ? 0 : 0.02), 0.25);
+  // clap sul 2 e sul 4 (tre colpi ravvicinati + coda)
+  if (inBeat === 0 && n % 8 === 4 && !halfTime(t)) {
+    add(DRY, t, 0.3, (x) => { const burst = [0, 0.011, 0.022].some((o) => x >= o && x < o + 0.006) ? 1 : 0; return rnd() * (burst + 0.6 * Math.exp(-x * 14) * (x > 0.022 ? 1 : 0)); }, 0.42);
+  }
+}
+// Basso 808: fondamentale con piccola scivolata, ritmo sincopato
+const BASS = [0, 0.75, 1.5, 2, 3, 3.5]; // posizioni in battiti dentro la battuta
+for (let bar = DROP; bar < END; bar += BAR) {
+  const root = chordAt(bar + 0.01)[0] - 24 - (chordAt(bar + 0.01)[0] >= 55 ? 12 : 0);
+  BASS.forEach((p, k) => {
+    const t = bar + p * B, len = (k + 1 < BASS.length ? BASS[k + 1] - p : 4 - p) * B * 0.9;
+    if (t >= END || (halfTime(t) && k % 2)) return;
+    const f = midi(root + 12);
+    add(PUMP, t, len, (x) => adsr(x, len, 0.004, 0.05) * Math.tanh(1.4 * Math.sin(2 * Math.PI * f * (1 + 0.06 * Math.exp(-x * 40)) * x)), 0.42);
   });
-  // Basso: fondamentale su ogni battito 1 e 3
-  for (let q = 0; q < 4; q++) {
-    const bt = t + q * beat * 2, f = midi(ch[0] - 24);
-    if (bt < DUR) add(bt, beat * 1.8, (x) => env(x, beat * 1.8, 0.01, 0.3) * Math.sin(2 * Math.PI * f * x) * Math.exp(-x * 1.2), 0.22);
-  }
-  // Arpeggio pizzicato (crome) dalle fasi in poi
-  for (let q = 0; q < 16; q++) {
-    const at = t + q * beat / 2;
-    if (at < sec(HOOK) - 0.01 || at > DUR - 0.5) continue;
-    const m = ch[[0, 1, 2, 1][q % 4]] + 12, f = midi(m);
-    add(at, 0.35, (x) => Math.exp(-x * 9) * (2 / Math.PI) * Math.asin(Math.sin(2 * Math.PI * f * x)), 0.07, q % 2 ? 0.3 : -0.3);
-  }
 }
-// Cassa: in ogni battito dopo l'apertura; charleston sui controtempi nel finale
-for (let t = sec(HOOK); t < DUR - 0.4; t += beat) {
-  add(t, 0.3, (x) => Math.sin(2 * Math.PI * (45 + 90 * Math.exp(-x * 30)) * x) * Math.exp(-x * 11), 0.5);
-  if (t >= sec(HOOK + STEPS)) add(t + beat / 2, 0.06, (x) => rnd() * Math.exp(-x * 70), 0.08, 0.2);
+// Accordi "supersaw" pompati
+for (let bar = DROP; bar < END; bar += BAR) {
+  const ch = chordAt(bar + 0.01), len = Math.min(BAR, END - bar);
+  ch.forEach((m, j) => [-0.12, 0, 0.12].forEach((d, v) => {
+    const f = midi(m + 12) * 2 ** (d / 12);
+    add(PUMP, bar, len, (x) => adsr(x, len, 0.01, 0.05) * saw(f, x + v * 0.003, 10), 0.028, (v - 1) * 0.7);
+  }));
+}
+// Riff pizzicato orecchiabile (note dell'accordo, ritmo sincopato), un'ottava sopra nel riepilogo
+const RIFF = [[0, 2], [0.75, 1], [1.5, 0], [2, 1], [2.5, 2], [3.25, 1]];
+for (let bar = DROP; bar < END; bar += BAR) {
+  const ch = chordAt(bar + 0.01);
+  RIFF.forEach(([p, idx]) => {
+    const t = bar + p * B; if (t >= END - 0.2) return;
+    const up = t >= CUT2 && t < CUT3 ? 12 : 0, f = midi(ch[idx] + 24 + up);
+    add(DRY, t, 0.32, (x) => Math.exp(-x * 11) * saw(f * (1 + 0.003 * Math.sin(2 * Math.PI * 5 * x)), x, 8), 0.075, idx === 1 ? 0 : idx ? 0.35 : -0.35);
+  });
 }
 
-// Effetti
-const whoosh = (cut) => { const len = 0.55; let lp = 0;
-  add(sec(cut) - len + 0.05, len, (x, p) => { lp += (rnd() - lp) * (0.02 + 0.25 * p); return lp * Math.sin(Math.PI * p) ** 2; }, 1.6); };
-const pop = (f) => add(sec(f) - 0.08, 0.18, (x) => Math.sin(2 * Math.PI * (900 * Math.exp(-x * 18) + 220) * x) * Math.exp(-x * 26), 0.35);
-const impact = (f) => add(sec(f) - 0.03, 1.2, (x) => Math.sin(2 * Math.PI * (40 + 60 * Math.exp(-x * 20)) * x) * Math.exp(-x * 3.2), 0.6);
-const shimmer = (f) => [76, 79, 83, 88].forEach((m, j) =>
-  add(sec(f) + j * 0.06, 1.6, (x) => Math.sin(2 * Math.PI * midi(m) * x) * Math.exp(-x * 2.6) * Math.min(1, x / 0.01), 0.06, j % 2 ? 0.5 : -0.5));
+/* ---------- EFFETTI SUI TAGLI ---------- */
+const impact = (t) => {
+  add(DRY, t, 1.6, (x) => Math.tanh(2 * Math.sin(2 * Math.PI * (36 + 70 * Math.exp(-x * 18)) * x)) * Math.exp(-x * 2.4), 0.6);
+  let lp = 0; add(DRY, t, 1.2, (x) => { lp += (rnd() - lp) * (0.3 * Math.exp(-x * 3) + 0.01); return lp * Math.exp(-x * 2.5); }, 0.6); // discesa
+};
+const whoosh = (t) => { let lp = 0; add(DRY, t - 0.5, 0.5, (x, p) => { lp += (rnd() - lp) * (0.02 + 0.4 * p); return lp * Math.sin(Math.PI * p) ** 2; }, 1.3); };
+const pop = (t, g = 0.3) => add(DRY, t - 0.06, 0.16, (x) => Math.sin(2 * Math.PI * (1100 * Math.exp(-x * 20) + 260) * x) * Math.exp(-x * 26), g);
+const shimmer = (t) => [81, 84, 88, 93].forEach((m, j) =>
+  add(DRY, t + j * 0.05, 1.8, (x) => Math.sin(2 * Math.PI * midi(m) * x) * Math.exp(-x * 2.4) * Math.min(1, x / 0.01), 0.05, j % 2 ? 0.6 : -0.6));
 
-pop(2); // il rosone entra
-[HOOK, HOOK + STEPS, HOOK + STEPS + PAY].forEach((c) => { whoosh(c); impact(c); });
-for (let k = 1; k < T.steps; k++) pop(HOOK + k * STEP);
-for (let k = 0; k < 4; k++) pop(HOOK + STEPS + fr(1.5) + k * 5); // etichette del riepilogo
-shimmer(HOOK + STEPS + PAY + 4); // logo
-pop(HOOK + STEPS + PAY + fr(1.1)); // pulsante
+pop(sec(2), 0.25);
+impact(DROP);
+roll(CUT2 - B * 2, CUT2 - 0.05, 0.3); whoosh(CUT2); impact(CUT2);
+whoosh(CUT3); impact(CUT3);
+for (let k = 1; k < T.steps; k++) { whoosh(sec(HOOK + k * STEP) + 0.02); pop(sec(HOOK + k * STEP)); }
+for (let k = 0; k < 4; k++) pop(sec(HOOK + STEPS + fr(1.5) + k * 5), 0.22);
+shimmer(CUT3 + 0.13);
+pop(sec(HOOK + STEPS + PAY + fr(1.1)), 0.3);
+// colpo finale
+const FINAL = Math.min(END - 0.05, CUT3 + 4 * B * 2);
+impact(FINAL); PROG[2].forEach((m, j) => add(DRY, FINAL, DUR - FINAL, (x) => saw(midi(m + 12), x, 8) * Math.exp(-x * 1.2), 0.05, j - 1));
 
-// Dissolvenza finale e scrittura WAV 16 bit stereo
-const fade = Math.floor(0.6 * SR);
-for (let i = N - fade; i < N; i++) { const g = (N - i) / fade; L[i] *= g; R[i] *= g; }
+/* ---------- MIX ---------- */
+// Sidechain: il bus "pompa" si abbassa a ogni cassa e risale (effetto respiro tipico)
+const duck = new Float32Array(N).fill(1);
+kickT.forEach((t) => { const a = Math.floor(t * SR); for (let i = a; i < Math.min(N, a + B * SR); i++) duck[i] = Math.min(duck[i], 1 - 0.8 * Math.exp(-((i - a) / SR) * 9)); });
+// Taglio di silenzio prima del drop: tutto si ferma per un istante
+const gap = (i) => { const t = i / SR; return t > DROP - 0.12 && t < DROP - 0.005 ? 0.05 : 1; };
+const L = new Float32Array(N), R = new Float32Array(N);
+const fade = Math.floor(0.5 * SR);
+for (let i = 0; i < N; i++) {
+  const g = gap(i) * (i > N - fade ? (N - i) / fade : 1);
+  L[i] = Math.tanh((PUMP.L[i] * duck[i] + DRY.L[i]) * 1.1) * g;
+  R[i] = Math.tanh((PUMP.R[i] * duck[i] + DRY.R[i]) * 1.1) * g;
+}
 let peak = 0; for (let i = 0; i < N; i++) peak = Math.max(peak, Math.abs(L[i]), Math.abs(R[i]));
-const g = 0.9 / peak, buf = Buffer.alloc(44 + N * 4);
+const gn = 0.9 / peak, buf = Buffer.alloc(44 + N * 4);
 buf.write("RIFF", 0); buf.writeUInt32LE(36 + N * 4, 4); buf.write("WAVEfmt ", 8); buf.writeUInt32LE(16, 16);
 buf.writeUInt16LE(1, 20); buf.writeUInt16LE(2, 22); buf.writeUInt32LE(SR, 24); buf.writeUInt32LE(SR * 4, 28);
 buf.writeUInt16LE(4, 32); buf.writeUInt16LE(16, 34); buf.write("data", 36); buf.writeUInt32LE(N * 4, 40);
-for (let i = 0; i < N; i++) { buf.writeInt16LE(Math.round(L[i] * g * 32767), 44 + i * 4); buf.writeInt16LE(Math.round(R[i] * g * 32767), 46 + i * 4); }
+for (let i = 0; i < N; i++) { buf.writeInt16LE(Math.round(L[i] * gn * 32767), 44 + i * 4); buf.writeInt16LE(Math.round(R[i] * gn * 32767), 46 + i * 4); }
 fs.mkdirSync("public/audio", { recursive: true });
 fs.writeFileSync("public/audio/colonna-grezza.wav", buf);
-console.log(`colonna-grezza.wav: ${DUR.toFixed(2)} s, ${TOTAL} fotogrammi`);
+console.log(`colonna-grezza.wav (virale): ${DUR.toFixed(2)} s, ${BPM} BPM, drop a ${DROP} s`);
